@@ -4,6 +4,7 @@
    passing when the real data.js lands and when content grows later. */
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const C = require('./app.js');
 let passed = 0, failed = 0;
 function ok(cond, name) {
@@ -173,6 +174,144 @@ const idx = C.buildTermIndex(glossary), m = C.termMatcher(idx);
     const e = Object.assign({}, C.DEFAULT_EQUIPPED); e[i.slot] = i.id;
     return C.characterSVG(e, { uid: 't' }).length > 500;
   }), 'every shop item draws without crashing');
+}
+
+/* ---- character customization: free traits, exact default ---- */
+{
+  const sha = t => crypto.createHash('sha256').update(t).digest('hex');
+  /* Hashes taken from the site as it launched, before customization
+     existed. Identity geometry emits no transform, so the default
+     nurse and every shop item on that nurse must stay byte-exact. */
+  eq(sha(C.characterSVG(C.DEFAULT_EQUIPPED, { uid: 'test' })),
+     '9fc9718c85fe65bbdd4df0001c8b90a5b4dc760e5f20939e8c846980714e48cd',
+     'default nurse byte-exact to the launch nurse');
+  eq(sha(C.SHOP_ITEMS.map(i => {
+       const e = Object.assign({}, C.DEFAULT_EQUIPPED); e[i.slot] = i.id;
+       return C.characterSVG(e, { uid: 't' });
+     }).join('')),
+     'c7ca05c6fd0041c49ec24e48f6df717d6d71cc0b119762a591bf2b987d778a98',
+     'all 76 shop items on the default nurse byte-exact');
+  eq(sha(C.characterSVG(C.DEFAULT_EQUIPPED, { uid: 'test', appearance: C.DEFAULT_APPEARANCE })),
+     '9fc9718c85fe65bbdd4df0001c8b90a5b4dc760e5f20939e8c846980714e48cd',
+     'explicit default appearance is the same nurse');
+
+  const O = C.APPEARANCE_OPTIONS;
+  eq(O.skin.length, 8, 'eight skin shades');
+  ok(O.skin.every(t => t.skin && t.shade && t.lip), 'every shade has its own shading and lip colour');
+  eq(O.hairStyle.map(o => o.id).join(), 'short,curly,long,braids,bald,hijab', 'hair styles');
+  ok(O.hairColor.length >= 8 && O.covering.length >= 6, 'hair and hijab colours');
+  eq(O.body.map(o => o.id).join(), 'masculine,neutral,feminine', 'bodies');
+  eq(O.build.length + O.height.length + O.facialHair.length, 8, 'build, height, facial hair');
+  ok(!Object.keys(O).some(k => /race|ethnic|gender/i.test(k)) &&
+     !Object.values(O).flat().some(o => /race|ethnic/i.test(o.label)),
+     'traits only, no race or gender button');
+
+  /* Old save and old backup code: no appearance field at all */
+  const old = C.sanitizeSave({ lifetimeXP: 340, coins: 57, missed: ['vitals-01'],
+    cardMarks: { 'fc-x': 'known' } });
+  eq(JSON.stringify(old.appearance), JSON.stringify(C.DEFAULT_APPEARANCE),
+     'save from before customization loads as the exact original nurse');
+  ok(old.lifetimeXP === 340 && old.coins === 57 && old.cardMarks['fc-x'] === 'known',
+     'old save progress untouched');
+  const oldCode = Buffer.from(JSON.stringify({ marker: 'healthcare-core-quiz-backup-v1',
+    save: { version: 1, lifetimeXP: 340, coins: 57, missed: ['vitals-01'],
+            cardMarks: { 'fc-x': 'learning' }, ownedItems: ['top-mint'],
+            equipped: { top: 'top-mint' } } }), 'utf8').toString('base64')
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const restored = C.decodeBackup(oldCode);
+  ok(restored && restored.lifetimeXP === 340 && restored.equipped.top === 'top-mint' &&
+     restored.cardMarks['fc-x'] === 'learning', 'old backup code restores progress and outfit');
+  eq(JSON.stringify(restored.appearance), JSON.stringify(C.DEFAULT_APPEARANCE),
+     'old backup code restores the exact original nurse');
+
+  /* New choices: free, saved, in backup codes, bad fields fall back alone */
+  const s = C.defaultSave(); s.coins = 33; s.spendableXP = 90;
+  const ownedBefore = s.ownedItems.join();
+  Object.keys(O).forEach(k => O[k].forEach(o =>
+    ok(C.setAppearance(s, k, o.id).ok, 'free choice sets: ' + k + ' ' + o.id)));
+  ok(s.coins === 33 && s.spendableXP === 90 && s.ownedItems.join() === ownedBefore,
+     'every appearance choice is free (coins, points, items untouched)');
+  ok(!C.setAppearance(s, 'skin', 'banana').ok && !C.setAppearance(s, 'nope', 'x').ok,
+     'unknown appearance refused');
+  const picked = { skin: 'tone-2', hairStyle: 'hijab', hairColor: 'auburn', covering: 'mint',
+                   body: 'feminine', build: 'fuller', height: 'shorter', facialHair: 'on' };
+  s.appearance = Object.assign({}, picked);
+  eq(JSON.stringify(C.decodeBackup(C.encodeBackup(s)).appearance), JSON.stringify(picked),
+     'appearance survives a backup round trip');
+  const partial = C.sanitizeAppearance({ skin: 'tone-1', body: 'banana', height: 42 });
+  ok(partial.skin === 'tone-1' && partial.body === 'masculine' && partial.height === 'taller',
+     'a bad appearance field falls back on its own');
+  const beard = 'M132 96q6 14 28 16';
+  const hijabSVG = C.characterSVG(C.DEFAULT_EQUIPPED, { uid: 'h', appearance: picked });
+  ok(hijabSVG.includes('fill-rule="evenodd"') && !hijabSVG.includes(beard),
+     'hijab drawn, facial hair covered rather than drawn through it');
+  eq(C.sanitizeAppearance(picked).facialHair, 'on', 'covered facial hair choice is kept');
+  ok(!C.characterSVG(C.DEFAULT_EQUIPPED,
+       { uid: 'h', appearance: { facialHair: 'off' } }).includes(beard), 'facial hair off');
+  ok(O.skin.every(t => C.characterSVG(C.DEFAULT_EQUIPPED,
+       { uid: 'h', appearance: { skin: t.id } }).includes(t.skin)), 'every skin shade drawn');
+  ok(O.hairColor.every(t => C.characterSVG(C.DEFAULT_EQUIPPED,
+       { uid: 'h', appearance: { hairColor: t.id, hairStyle: 'long' } }).includes(t.c)),
+     'every hair colour drawn');
+
+  /* Every body x build x height x hair, then sample outfits and every
+     shop item on non-default bodies: valid art, no NaN, shape rules. */
+  let combos = 0, bad = [];
+  const check = (svg, a, label) => {
+    combos++;
+    if (!svg.startsWith('<svg') || /NaN|undefined|Infinity/.test(svg) || svg.length < 500) bad.push(label);
+    if (a.height !== 'taller' && !svg.includes('translate(160 456)')) bad.push(label + ' height');
+    if (a.body === 'feminine' && !svg.includes('M106 118q54-18')) bad.push(label + ' shaped top');
+    if (a.hairStyle === 'hijab' && svg.includes(beard)) bad.push(label + ' beard through hijab');
+  };
+  O.body.forEach(b => O.build.forEach(bu => O.height.forEach(h => O.hairStyle.forEach(hs => {
+    const a = { body: b.id, build: bu.id, height: h.id, hairStyle: hs.id };
+    check(C.characterSVG(C.DEFAULT_EQUIPPED, { uid: 'c', appearance: a }),
+          C.sanitizeAppearance(a), [b.id, bu.id, h.id, hs.id].join('/'));
+  }))));
+  eq(combos, 162, 'every body x build x height x hair combination rendered');
+  const outfits = [
+    { coat: 'coat-senior', accessory: 'kit-mint', head: 'head-heartbeat', bag: 'bag-pack' },
+    { coat: 'coat-jacket', accessory: 'kit-clipboard', bag: 'bag-tote', top: 'top-mint',
+      bottom: 'bottom-mint', shoes: 'shoes-mint' },
+    { coat: 'coat-vest', accessory: 'kit-mentor', top: 'top-chart', bottom: 'bottom-chart',
+      bag: 'bag-chart', head: 'head-chart' },
+    { top: 'top-charge', bottom: 'bottom-charge', head: 'head-charge',
+      shoes: 'shoes-charge', accessory: 'kit-premium' },
+    { top: 'top-dawn', bottom: 'bottom-rose', head: 'head-band', bag: 'bag-satchel',
+      accessory: 'kit-pens' },
+    { top: 'top-monitor', bottom: 'bottom-piped', shoes: 'shoes-heartbeat',
+      accessory: 'kit-rose', coat: 'coat-white' }];
+  outfits.forEach((outfit, i) => O.body.forEach(b => O.build.forEach(bu => O.height.forEach(h => {
+    const a = { body: b.id, build: bu.id, height: h.id,
+                hairStyle: O.hairStyle[(i + combos) % 6].id, skin: O.skin[combos % 8].id };
+    check(C.characterSVG(Object.assign({}, C.DEFAULT_EQUIPPED, outfit),
+                         { uid: 'c', appearance: a }),
+          C.sanitizeAppearance(a), 'outfit ' + i + ' ' + b.id + '/' + bu.id + '/' + h.id);
+  }))));
+  C.SHOP_ITEMS.forEach(item => O.body.forEach(b => {
+    const e = Object.assign({}, C.DEFAULT_EQUIPPED); e[item.slot] = item.id;
+    const a = { body: b.id, build: b.id === 'feminine' ? 'slimmer' : 'fuller',
+                height: 'shorter', hairStyle: 'braids' };
+    check(C.characterSVG(e, { uid: 'c', appearance: a }), C.sanitizeAppearance(a),
+          item.id + ' on ' + b.id);
+  }));
+  eq(bad.length, 0, 'all ' + combos + ' combinations valid art' +
+     (bad.length ? ' (bad: ' + bad.slice(0, 4).join(', ') + ')' : ''));
+
+  /* Fitting bounds from the same geometry the drawing uses */
+  O.body.forEach(b => O.build.forEach(bu => O.height.forEach(h => {
+    const g = C.appearanceGeometry({ body: b.id, build: bu.id, height: h.id });
+    const label = b.id + '/' + bu.id + '/' + h.id;
+    ok(160 + 148 * g.bag <= 320, label + ': tote stays in frame');
+    ok(160 + 89 * g.torso <= 320 && 160 - 124 * g.kit >= 0, label + ': arms and clipboard in frame');
+    ok(62 * g.kit <= 66 * g.torso + .001, label + ': badge stays on the scrubs');
+    ok(g.height <= 1 && 456 - (456 - 10) * g.height >= 0, label + ': cap never clipped, feet at y 456');
+    ok(Math.abs(g.torso - 1) < .15 && Math.abs(g.legs - 1) < .15,
+       label + ': garment scale stays a fit, not a stretch');
+  })));
+  const swSrc = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
+  ok(swSrc.includes('healthcare-core-quiz-v3'), 'service worker cache bumped for customization');
 }
 
 /* ---- diagrams: blank before answering, labelled after ---- */

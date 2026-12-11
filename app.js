@@ -388,6 +388,118 @@
     return { coins: coins, earned: earned.filter(Boolean) };
   }
 
+  /* ================= character appearance =================
+     Always free, never a shop purchase: who your nurse is should never
+     cost coins. Traits a person picks for themselves (skin shade, hair,
+     body, build, height, facial hair), deliberately no race or gender
+     button and no stereotyped faces; the face is the same for everyone
+     and the scrubs stay modest on every body. The default below is the
+     nurse this site launched with, exactly: shade 7 with its original
+     shading, short black hair, facial hair on, masculine body, average
+     build, and taller (the original tall figure fills the frame, so
+     average and shorter scale down from it rather than clipping a cap).
+     Saves and backup codes written before this existed have no
+     appearance at all and sanitize to that exact default. */
+  var APPEARANCE_OPTIONS = {
+    skin: [
+      { id: 'tone-1', label: 'Shade 1', skin: '#f7dbc8', shade: '#dda98f', lip: '#a96052' },
+      { id: 'tone-2', label: 'Shade 2', skin: '#f0c5a3', shade: '#cb946e', lip: '#9e5546' },
+      { id: 'tone-3', label: 'Shade 3', skin: '#e0aa7e', shade: '#b87e55', lip: '#8f4c3c' },
+      { id: 'tone-4', label: 'Shade 4', skin: '#c98a5e', shade: '#9f683f', lip: '#7c4232' },
+      { id: 'tone-5', label: 'Shade 5', skin: '#ab7146', shade: '#83532f', lip: '#683628' },
+      { id: 'tone-6', label: 'Shade 6', skin: '#8a5836', shade: '#6b4024', lip: '#54301f' },
+      { id: 'tone-7', label: 'Shade 7', skin: '#6e432b', shade: '#57331f', lip: '#3c2317' },
+      { id: 'tone-8', label: 'Shade 8', skin: '#4f2f1f', shade: '#3a2115', lip: '#2b1810' }
+    ],
+    hairStyle: [
+      { id: 'short', label: 'Short / fade' }, { id: 'curly', label: 'Curly' },
+      { id: 'long', label: 'Long' }, { id: 'braids', label: 'Braids' },
+      { id: 'bald', label: 'Bald' }, { id: 'hijab', label: 'Hijab' }
+    ],
+    hairColor: [
+      { id: 'black', label: 'Black', c: '#17120f', dark: '#17120f' },
+      { id: 'dark-brown', label: 'Dark brown', c: '#332016', dark: '#241610' },
+      { id: 'brown', label: 'Brown', c: '#5b3822', dark: '#3f2716' },
+      { id: 'auburn', label: 'Auburn', c: '#7c3b24', dark: '#572816' },
+      { id: 'blonde', label: 'Blonde', c: '#d9b26a', dark: '#8a6a34' },
+      { id: 'cream', label: 'Platinum', c: '#e8dcc8', dark: '#7a6a55' },
+      { id: 'grey', label: 'Grey', c: '#b8b4bd', dark: '#6e6875' },
+      { id: 'plum', label: 'Plum', c: '#6e3a7d', dark: '#4a245e' },
+      { id: 'rose', label: 'Rose', c: '#c45a80', dark: '#8e3f66' },
+      { id: 'mint', label: 'Mint', c: '#3fa58a', dark: '#26735f' }
+    ],
+    covering: [
+      { id: 'plum', label: 'Plum', c: '#5b3268', dark: '#43234f' },
+      { id: 'rose', label: 'Blush rose', c: '#b84f72', dark: '#8e3f66' },
+      { id: 'mint', label: 'Soft mint', c: '#2e8a74', dark: '#1f6655' },
+      { id: 'periwinkle', label: 'Periwinkle', c: '#5563b8', dark: '#3f4a94' },
+      { id: 'peach', label: 'Peach', c: '#c2694a', dark: '#9a4f35' },
+      { id: 'cream', label: 'Cream', c: '#e6d5bd', dark: '#c4ab8c' },
+      { id: 'white', label: 'White', c: '#f2e9f0', dark: '#cbbccf' },
+      { id: 'black', label: 'Black', c: '#2c2530', dark: '#1a151e' }
+    ],
+    body: [
+      { id: 'masculine', label: 'Masculine' }, { id: 'neutral', label: 'Neutral' },
+      { id: 'feminine', label: 'Feminine' }
+    ],
+    build: [
+      { id: 'slimmer', label: 'Slimmer' }, { id: 'average', label: 'Average' },
+      { id: 'fuller', label: 'Fuller' }
+    ],
+    height: [
+      { id: 'shorter', label: 'Shorter' }, { id: 'average', label: 'Average' },
+      { id: 'taller', label: 'Taller' }
+    ],
+    facialHair: [{ id: 'on', label: 'On' }, { id: 'off', label: 'Off' }]
+  };
+  var DEFAULT_APPEARANCE = { skin: 'tone-7', hairStyle: 'short', hairColor: 'black',
+    covering: 'plum', body: 'masculine', build: 'average', height: 'taller', facialHair: 'on' };
+  function sanitizeAppearance(raw) {
+    var out = Object.assign({}, DEFAULT_APPEARANCE);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    Object.keys(APPEARANCE_OPTIONS).forEach(function (key) {
+      if (APPEARANCE_OPTIONS[key].some(function (o) { return o.id === raw[key]; })) out[key] = raw[key];
+    });
+    return out;
+  }
+  function appearanceOption(key, id) {
+    return APPEARANCE_OPTIONS[key].filter(function (o) { return o.id === id; })[0] ||
+           APPEARANCE_OPTIONS[key].filter(function (o) { return o.id === DEFAULT_APPEARANCE[key]; })[0];
+  }
+  /* Free by construction: this touches no coins, points, or owned items. */
+  function setAppearance(save, key, value) {
+    if (!APPEARANCE_OPTIONS[key] ||
+        !APPEARANCE_OPTIONS[key].some(function (o) { return o.id === value; }))
+      return { ok: false, reason: 'unknown' };
+    save.appearance = sanitizeAppearance(save.appearance);
+    save.appearance[key] = value;
+    return { ok: true, appearance: save.appearance };
+  }
+  /* How clothes fit. Garments were drawn once, in absolute coordinates,
+     so a body is a set of horizontal scales applied to whole garment
+     groups about the figure's centre line (x 160), never to the head:
+     arms, scrubs top and coat move together, trousers scale on their
+     own so hips can differ from shoulders, shoes are translated to the
+     leg stance without being stretched, and kit and bag follow the
+     torso at a damped rate so a badge stays on the chest and a tote
+     stays in frame. Feminine also gets its own shaped scrubs top and a
+     hip curve in the trousers colour (see characterSVG). Height scales
+     the whole figure uniformly about the soles (y 456), so nothing
+     stretches and the feet never leave the floor. Identity scales emit
+     no transform at all, which is what keeps the default byte-exact. */
+  function appearanceGeometry(raw) {
+    var a = sanitizeAppearance(raw);
+    var body = { masculine: { torso: 1, legs: 1 },
+                 neutral: { torso: .94, legs: .97 },
+                 feminine: { torso: .94, legs: 1 } }[a.body];
+    var build = { slimmer: .92, average: 1, fuller: 1.12 }[a.build];
+    var torso = body.torso * build;
+    return { appearance: a, torso: torso,
+             legs: body.legs * (1 + (build - 1) * .85),
+             kit: 1 + (torso - 1) * .75, bag: 1 + (torso - 1) * .6,
+             height: { shorter: .88, average: .945, taller: 1 }[a.height] };
+  }
+
   /* ================= save shape ================= */
   function defaultSave() {
     return {
@@ -397,7 +509,8 @@
       history: [], ownedItems: freeItemIds(),
       equipped: Object.assign({}, DEFAULT_EQUIPPED),
       powerUps: sanitizePowerUps(null, false), activeEffects: defaultActive(),
-      reducedMotion: false, cardMarks: {}, cardRewarded: []
+      reducedMotion: false, cardMarks: {}, cardRewarded: [],
+      appearance: Object.assign({}, DEFAULT_APPEARANCE)
     };
   }
   function sanitizeSave(raw) {
@@ -439,6 +552,10 @@
     }
     save.cardRewarded = Array.isArray(raw.cardRewarded)
       ? Array.from(new Set(raw.cardRewarded.filter(function (x) { return typeof x === 'string' && x; }))) : [];
+    /* Absent in every save and backup code written before character
+       customization; sanitizeAppearance turns that into the exact
+       original nurse, and a bad field falls back on its own. */
+    save.appearance = sanitizeAppearance(raw.appearance);
     return save;
   }
   /* Record one final answer. Second Chance is settled by the screen
@@ -925,30 +1042,100 @@
       return '<path d="M100 238q60 13 120 0" fill="none" stroke="' + item.c2 + '" stroke-width="5"/>';
     return '';
   }
+  /* Hair and covering, drawn over the same face for everyone. Short is
+     the original launch shape untouched. Long hair and braids fall in
+     front of the shoulders (the head is drawn after the coat), a scrub
+     cap sits over any of them including the hijab, and the hijab covers
+     hair, ears and neck and drapes to the chest, with its own colours so
+     a mint covering never means mint eyebrows. */
+  function hairSVG(a, hairOpt, coveringOpt) {
+    var c = hairOpt.c, d = hairOpt.dark, out = '';
+    if (a.hairStyle === 'short')
+      return '<path d="M124 52q-4-36 36-38q40 2 36 38q-4-18-16-22q-20-7-40 0q-12 4-16 22z" fill="' + c + '"/>';
+    if (a.hairStyle === 'bald')
+      return '<ellipse cx="147" cy="33" rx="17" ry="8" fill="#fff" opacity=".14" transform="rotate(-16 147 33)"/>';
+    if (a.hairStyle === 'curly') {
+      out = '<path d="M122 60q-8-42 38-44q46 2 38 44q-6-18-18-23q-20-6-40 0q-12 5-18 23z" fill="' + c + '"/>';
+      [[124,50,10],[128,35,11],[140,25,11],[156,21,11],[172,22,11],[186,28,11],
+       [194,41,10],[196,58,9],[124,64,8]].forEach(function (q) {
+        out += '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="' + q[2] + '" fill="' + c + '"/>' +
+               '<path d="M' + (q[0]-5) + ' ' + (q[1]+2) + 'q5-7 11-3" fill="none" stroke="#fff" ' +
+               'stroke-width="2.2" stroke-linecap="round" opacity=".16"/>';
+      });
+      return out;
+    }
+    if (a.hairStyle === 'long')
+      return '<path d="M130 28q-18 8-18 44l2 104q0 14 9 20q5-9 11-10q5 7 11 8q-5-44-3-86q2-42-4-66q-3-10-8-14z" fill="' + c + '"/>' +
+        '<path d="M190 28q18 8 18 44l-2 104q0 14-9 20q-5-9-11-10q-5 7-11 8q5-44 3-86q-2-42 4-66q3-10 8-14z" fill="' + c + '"/>' +
+        '<path d="M124 60q2 60 4 118M133 52q2 66 6 128M196 60q-2 60-4 118M187 52q-2 66-6 128" fill="none" stroke="' + d + '" stroke-width="3" opacity=".55"/>' +
+        '<path d="M122 56q-6-42 38-44q44 2 38 44q-5-20-17-26q-21-8-42 0q-12 6-17 26z" fill="' + c + '"/>' +
+        '<path d="M160 13q-2 9 0 17" fill="none" stroke="' + d + '" stroke-width="3" stroke-linecap="round"/>';
+    if (a.hairStyle === 'braids') {
+      /* Three braids a side: a thick strand with darker segments laid
+         over it, lengths varied so they read as braids, not a helmet. */
+      [[118,178],[127,194],[136,170],[202,178],[193,194],[184,170]].forEach(function (q) {
+        var x = q[0], end = q[1], bend = x < 160 ? -5 : 5;
+        var strand = 'M' + x + ' 46q' + bend + ' 44 ' + (bend/2) + ' 82q' + (-bend/2) + ' 30 0 ' + (end-128);
+        out += '<path d="' + strand + '" fill="none" stroke="' + c + '" stroke-width="9.5" stroke-linecap="round"/>' +
+               '<path d="' + strand + '" fill="none" stroke="#000" stroke-width="9.5" stroke-dasharray="3.2 8.8" opacity=".34"/>' +
+               '<path d="' + strand + '" fill="none" stroke="#fff" stroke-width="3" stroke-dasharray="2.4 9.6" stroke-dashoffset="6" opacity=".22"/>' +
+               '<circle cx="' + x + '" cy="' + end + '" r="4" fill="' + d + '"/>';
+      });
+      return out +
+        '<path d="M122 56q-6-42 38-44q44 2 38 44q-5-20-17-26q-21-8-42 0q-12 6-17 26z" fill="' + c + '"/>' +
+        '<path d="M136 20q-6 12-5 26M160 14v20M184 20q6 12 5 26M148 16q-3 10-2 20M172 16q3 10 2 20" fill="none" stroke="' + d + '" stroke-width="3" opacity=".65"/>';
+    }
+    /* Hijab: one even-odd shape (outer drape, face opening), an undercap
+       band, and soft folds. The opening clears the brows and ends at
+       the chin, so the same face shows through. */
+    var hc = coveringOpt.c, hd = coveringOpt.dark;
+    return '<path fill-rule="evenodd" d="M160 10q42 0 46 44q3 32-2 56q11 16 9 34q-2 12-17 16q-36 8-72 0q-15-4-17-16q-2-18 9-34q-5-24-2-56q4-44 46-44z' +
+      'M160 30q28 0 30 32q1 26-9 38q-8 8-21 8t-21-8q-10-12-9-38q2-32 30-32z" fill="' + hc + '"/>' +
+      '<path d="M133 46q5-18 27-18q22 0 27 18q-13-9-27-9t-27 9z" fill="' + hd + '"/>' +
+      '<path d="M121 102q9 24 5 48M199 102q-9 24-5 48M139 124q21 9 42 0" fill="none" stroke="' + hd + '" stroke-width="3.4" stroke-linecap="round" opacity=".7"/>' +
+      '<path d="M116 58q-2 30 3 52" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".14"/>';
+  }
   function characterSVG(equipped, opts) {
     opts = opts || {};
     var u = String(opts.uid || Math.random().toString(36).slice(2, 8)).replace(/[^A-Za-z0-9]/g, '');
     function it(slot) { return ITEM_BY_ID[equipped[slot]] || ITEM_BY_ID[DEFAULT_EQUIPPED[slot]]; }
     var top = it('top'), bot = it('bottom'), coat = it('coat'), head = it('head'),
         kit = it('accessory'), shoes = it('shoes'), bag = it('bag');
-    var skin = '#6e432b', skinD = '#57331f', hair = '#17120f';
+    var geo = appearanceGeometry(opts.appearance), a = geo.appearance;
+    var tone = appearanceOption('skin', a.skin), hairOpt = appearanceOption('hairColor', a.hairColor);
+    var skin = tone.skin, skinD = tone.shade, hair = hairOpt.c;
+    var shaped = a.body === 'feminine';
+    function num(v) { return Math.round(v * 1000) / 1000; }
+    /* Identity emits no wrapper at all: that is what keeps the default
+       nurse, and every shop item on that nurse, byte-exact. */
+    function scaleX(content, sx) {
+      return !content || sx === 1 ? content
+        : '<g transform="translate(160 0) scale(' + num(sx) + ' 1) translate(-160 0)">' + content + '</g>';
+    }
     var s = bgSVG(it('background'), u) + effectSVG(it('effect'));
+    var fig = '', part = '';
 
     /* bag behind the body */
     if (bag.art === 'pack' || bag.art === 'geopack')
-      s += '<rect x="206" y="128" width="58" height="118" rx="24" fill="' + bag.c1 + '"/>' +
+      part += '<rect x="206" y="128" width="58" height="118" rx="24" fill="' + bag.c1 + '"/>' +
         '<rect x="216" y="176" width="38" height="48" rx="12" fill="#000" opacity=".18"/>' +
         '<path d="M216 176h38" stroke="' + bag.c2 + '" stroke-width="4"/>' +
         (bag.art === 'geopack' ? geoPattern(bag.c2, 214, 140, 48, 96, 20) : '') +
         '<rect x="228" y="112" width="20" height="24" rx="10" fill="none" stroke="' + bag.c1 + '" stroke-width="7"/>';
     if (bag.art === 'tote' || bag.art === 'satchel')
-      s += '<path d="M232 252l8 92q1 12 14 12h34q13 0 14-12l6-92z" fill="' + bag.c1 + '"/>' +
+      part += '<path d="M232 252l8 92q1 12 14 12h34q13 0 14-12l6-92z" fill="' + bag.c1 + '"/>' +
         '<path d="M232 252h76l-4 30h-68z" fill="#000" opacity=".16"/>' +
         '<rect x="256" y="274" width="22" height="14" rx="4" fill="' + bag.c2 + '"/>' +
         '<path d="M244 252q-8-70 24-118" fill="none" stroke="' + bag.c1 + '" stroke-width="8"/>';
 
+    fig += scaleX(part, geo.bag); part = '';
+
     /* scrubs trousers: waistband, drawstring, pockets, seams, cuffs */
-    s += '<path d="M102 238h116l8 196q0 10-11 10h-34q-9 0-10-9l-11-128-11 128q-1 9-10 9h-34q-11 0-11-10z" fill="' + bot.c1 + '"/>' +
+    part += '<path d="M102 238h116l8 196q0 10-11 10h-34q-9 0-10-9l-11-128-11 128q-1 9-10 9h-34q-11 0-11-10z" fill="' + bot.c1 + '"/>' +
+      /* Feminine hip curve in the trousers colour, ending above the
+         crotch (y 307) so it never fills the gap between the legs;
+         only its sides show, the drawstring and pockets draw over it. */
+      (shaped ? '<path d="M100 238h120q15 24 11 52q-3 12-12 18h-98q-9-6-12-18q-4-28 11-52z" fill="' + bot.c1 + '"/>' : '') +
       '<path d="M160 238v70M102 258h116" stroke="#000" stroke-width="3" opacity=".22"/>' +
       '<path d="M150 248q10 8 20 0M156 252l-5 24M165 252l6 22" fill="none" stroke="' + bot.c2 + '" stroke-width="3.4" stroke-linecap="round"/>' +
       '<circle cx="151" cy="279" r="3.4" fill="' + bot.c2 + '"/><circle cx="171" cy="277" r="3.4" fill="' + bot.c2 + '"/>' +
@@ -956,24 +1143,32 @@
       '<path d="M106 262q20 4 24 22M214 262q-20 4-24 22" fill="none" stroke="#000" stroke-width="3" opacity=".28"/>' +
       '<path d="M96 424h52M172 424h52" stroke="#000" stroke-width="4" opacity=".2"/>';
     if (bot.art === 'cargo' || bot.art === 'honours')
-      s += '<rect x="98" y="326" width="38" height="48" rx="7" fill="#000" opacity=".16"/><rect x="184" y="326" width="38" height="48" rx="7" fill="#000" opacity=".16"/>' +
+      part += '<rect x="98" y="326" width="38" height="48" rx="7" fill="#000" opacity=".16"/><rect x="184" y="326" width="38" height="48" rx="7" fill="#000" opacity=".16"/>' +
         '<path d="M98 342h38M184 342h38" stroke="' + bot.c2 + '" stroke-width="3.4"/>' +
         '<circle cx="117" cy="350" r="3.4" fill="' + bot.c2 + '"/><circle cx="203" cy="350" r="3.4" fill="' + bot.c2 + '"/>';
     if (bot.art === 'piped' || bot.art === 'honours')
-      s += '<path d="M100 252l-4 178M220 252l4 178" stroke="' + bot.c2 + '" stroke-width="5"/>';
-    if (bot.art === 'geo') s += geoPattern(bot.c2, 108, 280, 108, 140, 26);
+      part += shaped
+        ? '<path d="M99 252q-10 28-7 56l4 122M221 252q10 28 7 56l-4 122" fill="none" stroke="' + bot.c2 + '" stroke-width="5"/>'
+        : '<path d="M100 252l-4 178M220 252l4 178" stroke="' + bot.c2 + '" stroke-width="5"/>';
+    if (bot.art === 'geo') part += geoPattern(bot.c2, 108, 280, 108, 140, 26);
 
-    /* shoes */
+    fig += scaleX(part, geo.legs); part = '';
+
+    /* shoes: shifted to the leg stance, never stretched with it */
     [0, 1].forEach(function (side) {
-      var x = side ? 168 : 96, dir = side ? 1 : -1;
-      s += '<path d="M' + (x+4) + ' 448q-2-20 14-24h16q16 2 24 12q6 8-4 12z" fill="' + shoes.c1 + '"/>' +
+      var x = side ? 168 : 96, dir = side ? 1 : -1, shoe = '';
+      shoe += '<path d="M' + (x+4) + ' 448q-2-20 14-24h16q16 2 24 12q6 8-4 12z" fill="' + shoes.c1 + '"/>' +
         '<path d="M' + (x+2) + ' 452h56" stroke="#f8eff6" stroke-width="8" stroke-linecap="round"/>' +
         '<path d="M' + (x+16) + ' 430l16 4M' + (x+18) + ' 438l16 3" stroke="' + shoes.c2 + '" stroke-width="3.4" stroke-linecap="round"/>';
       if (shoes.art === 'cushion' || shoes.art === 'honours')
-        s += '<path d="M' + (x+6) + ' 446h48" stroke="' + shoes.c2 + '" stroke-width="5" stroke-linecap="round" stroke-dasharray="7 6"/>';
+        shoe += '<path d="M' + (x+6) + ' 446h48" stroke="' + shoes.c2 + '" stroke-width="5" stroke-linecap="round" stroke-dasharray="7 6"/>';
       if (shoes.art === 'pulse')
-        s += '<path d="' + pulsePath(x+8, 440, 44, 13) + '" fill="none" stroke="' + shoes.c2 + '" stroke-width="2.6"/>';
+        shoe += '<path d="' + pulsePath(x+8, 440, 44, 13) + '" fill="none" stroke="' + shoes.c2 + '" stroke-width="2.6"/>';
+      var dx = dir * 36 * (geo.legs - 1);
+      part += dx === 0 ? shoe : '<g transform="translate(' + num(dx) + ' 0)">' + shoe + '</g>';
     });
+
+    fig += part; part = '';
 
     /* arms: scrub sleeves at the shoulder, forearms, hands.
        Absolute mirrored points, so both sides match exactly. */
@@ -985,23 +1180,35 @@
                'Z" fill="' + fill + '" stroke="' + fill + '" stroke-width="10" stroke-linejoin="round"/>';
       }
       var longSleeve = coat.art === 'lab' || coat.art === 'senior' || coat.art === 'jacket';
-      s += poly([[50,188],[76,184],[82,278],[62,286]], skin) +
+      part += poly([[50,188],[76,184],[82,278],[62,286]], skin) +
         '<ellipse cx="' + X(72) + '" cy="298" rx="12" ry="18" fill="' + skin + '"/>' +
         '<path d="M' + X(66) + ' 306v11M' + X(73) + ' 308v11M' + X(80) + ' 304v10" stroke="' + skinD + '" stroke-width="2.4" stroke-linecap="round"/>' +
         poly([[34,114],[58,118],[73,140],[79,188],[45,195],[37,142]], longSleeve ? coat.c1 : top.c1) +
         '<path d="M' + X(45) + ' 192L' + X(79) + ' 186" stroke="#000" stroke-width="3" opacity=".22"/>';
       if (longSleeve)
-        s += poly([[48,188],[78,184],[84,272],[60,280]], coat.c1) +
+        part += poly([[48,188],[78,184],[84,272],[60,280]], coat.c1) +
              '<path d="M' + X(60) + ' 272L' + X(84) + ' 266" stroke="' + coat.c2 + '" stroke-width="4"/>';
     });
 
-    /* scrubs top: shoulders, V-neck band, seams, chest and patch pockets */
-    s += '<path d="M104 118q56-18 112 0l10 132q-66 14-132 0z" fill="' + top.c1 + '"/>' +
-      '<path d="M104 118q10 66 4 132M216 118q-10 66-4 132" fill="none" stroke="#000" stroke-width="3" opacity=".18"/>' +
+    /* scrubs top: shoulders, V-neck band, seams, chest and patch pockets.
+       Feminine gets a shaped but still modest top (narrower shoulders,
+       a waist, the same V-neck and hem); its printed detail is clipped
+       to that shape so a chart grid or sunrise cannot float off the
+       waist. Every other body keeps the original rectangle. */
+    var topPath = shaped ? 'M106 118q54-18 108 0q7 38 2 72q9 32 10 60q-66 14-132 0q1-28 10-60q-5-34 2-72z'
+                         : 'M104 118q56-18 112 0l10 132q-66 14-132 0z';
+    var detail = topDetail(top, u);
+    if (shaped && detail)
+      detail = '<clipPath id="sc' + u + '"><path d="' + topPath + '"/></clipPath>' +
+               '<g clip-path="url(#sc' + u + ')">' + detail + '</g>';
+    part += '<path d="' + topPath + '" fill="' + top.c1 + '"/>' +
+      '<path d="' + (shaped ? 'M112 122q4 62-2 126M208 122q-4 62 2 126'
+                            : 'M104 118q10 66 4 132M216 118q-10 66-4 132') +
+      '" fill="none" stroke="#000" stroke-width="3" opacity=".18"/>' +
       '<path d="M132 108l28 38 28-38q-28-10-56 0z" fill="' + skin + '"/>' +
       '<path d="M128 106l32 44 32-44" fill="none" stroke="' + top.c2 + '" stroke-width="7" stroke-linejoin="round"/>' +
       '<path d="M128 106l32 44 32-44" fill="none" stroke="#000" stroke-width="2" opacity=".22" stroke-linejoin="round"/>' +
-      topDetail(top, u) +
+      detail +
       '<rect x="112" y="206" width="36" height="38" rx="6" fill="#000" opacity=".15"/>' +
       '<rect x="176" y="206" width="36" height="38" rx="6" fill="#000" opacity=".15"/>' +
       '<path d="M112 206h36M176 206h36" stroke="#000" stroke-width="3" opacity=".3"/>' +
@@ -1009,7 +1216,7 @@
 
     /* coat or layer, worn open over the scrubs */
     if (coat.art === 'lab' || coat.art === 'senior') {
-      s += '<path d="M132 104l-34 12-8 196q26 10 52 6l6-150-22-38z" fill="' + coat.c1 + '"/>' +
+      part += '<path d="M132 104l-34 12-8 196q26 10 52 6l6-150-22-38z" fill="' + coat.c1 + '"/>' +
         '<path d="M188 104l34 12 8 196q-26 10-52 6l-6-150 22-38z" fill="' + coat.c1 + '"/>' +
         '<path d="M132 104l-6 26 22 38-14-58zM188 104l6 26-22 38 14-58z" fill="#e6d9e8"/>' +
         '<path d="M126 130l22 38M194 130l-22 38" fill="none" stroke="' + coat.c2 + '" stroke-width="3.4"/>' +
@@ -1018,10 +1225,10 @@
         '<path d="M98 252h38M186 252h38" stroke="#b8a6c2" stroke-width="3.4"/>' +
         '<circle cx="150" cy="210" r="4" fill="' + coat.c2 + '"/><circle cx="150" cy="244" r="4" fill="' + coat.c2 + '"/><circle cx="150" cy="278" r="4" fill="' + coat.c2 + '"/>';
       if (coat.art === 'senior')
-        s += '<path d="M104 150h24M192 150h24" stroke="' + coat.c2 + '" stroke-width="5"/>' +
+        part += '<path d="M104 150h24M192 150h24" stroke="' + coat.c2 + '" stroke-width="5"/>' +
              '<circle cx="206" cy="176" r="10" fill="' + coat.c2 + '"/><path d="M206 170v12M200 176h12" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/>';
     } else if (coat.art === 'vest' || coat.art === 'jacket') {
-      s += '<path d="M130 106l-32 12-6 140q28 10 54 4l4-104-24-34z" fill="' + coat.c1 + '"/>' +
+      part += '<path d="M130 106l-32 12-6 140q28 10 54 4l4-104-24-34z" fill="' + coat.c1 + '"/>' +
         '<path d="M190 106l32 12 6 140q-28 10-54 4l-4-104 24-34z" fill="' + coat.c1 + '"/>' +
         '<path d="M150 158l-4 104M170 158l4 104" stroke="' + coat.c2 + '" stroke-width="4" stroke-dasharray="6 5"/>' +
         '<rect x="128" y="176" width="7" height="16" rx="3" fill="' + coat.c2 + '"/>' +
@@ -1029,32 +1236,39 @@
         '<path d="M126 104q34-14 68 0l-8 18q-26-10-52 0z" fill="' + coat.c1 + '"/>';
     }
 
+    fig += scaleX(part, geo.torso); part = '';
+
     /* neck, head, hair, face */
-    s += '<rect x="146" y="82" width="28" height="34" rx="10" fill="' + skin + '"/>' +
+    part += '<rect x="146" y="82" width="28" height="34" rx="10" fill="' + skin + '"/>' +
       '<path d="M146 92q14 10 28 0v14q-14 8-28 0z" fill="' + skinD + '" opacity=".55"/>' +
       '<ellipse cx="124" cy="66" rx="7" ry="11" fill="' + skin + '"/><ellipse cx="196" cy="66" rx="7" ry="11" fill="' + skin + '"/>' +
       '<path d="M126 44q0-24 34-24t34 24q2 34-10 50q-10 12-24 12t-24-12q-12-16-10-50z" fill="' + skin + '"/>' +
-      '<path d="M124 52q-4-36 36-38q40 2 36 38q-4-18-16-22q-20-7-40 0q-12 4-16 22z" fill="' + hair + '"/>' +
-      '<path d="M136 58q8-5 16-1M168 57q8-4 16 1" fill="none" stroke="' + hair + '" stroke-width="4" stroke-linecap="round"/>' +
+      hairSVG(a, hairOpt, appearanceOption('covering', a.covering)) +
+      '<path d="M136 58q8-5 16-1M168 57q8-4 16 1" fill="none" stroke="' + hairOpt.dark + '" stroke-width="4" stroke-linecap="round"/>' +
       '<ellipse cx="144" cy="68" rx="5.4" ry="6.4" fill="#1b120c"/><ellipse cx="176" cy="68" rx="5.4" ry="6.4" fill="#1b120c"/>' +
       '<circle cx="146" cy="65.6" r="1.7" fill="#fff"/><circle cx="178" cy="65.6" r="1.7" fill="#fff"/>' +
       '<path d="M160 68q4 10 0 15q-3 3-7 1" fill="none" stroke="' + skinD + '" stroke-width="3" stroke-linecap="round"/>' +
-      '<path d="M146 94q14 9 28 0" fill="none" stroke="#3c2317" stroke-width="4" stroke-linecap="round"/>' +
-      '<path d="M132 96q6 14 28 16q22-2 28-16q-4 20-28 21q-24-1-28-21z" fill="' + hair + '" opacity=".88"/>';
+      '<path d="M146 94q14 9 28 0" fill="none" stroke="' + tone.lip + '" stroke-width="4" stroke-linecap="round"/>' +
+      /* Facial hair is a free choice on any body; under a hijab it is
+         simply not drawn, and the stored choice returns with the hair. */
+      (a.facialHair === 'on' && a.hairStyle !== 'hijab'
+        ? '<path d="M132 96q6 14 28 16q22-2 28-16q-4 20-28 21q-24-1-28-21z" fill="' + hair + '" opacity=".88"/>' : '');
 
     /* caps and headwear */
     if (head.art === 'band')
-      s += '<path d="M124 50q36-20 72 0l-2 15q-34-16-68 0z" fill="' + head.c1 + '"/>' +
+      part += '<path d="M124 50q36-20 72 0l-2 15q-34-16-68 0z" fill="' + head.c1 + '"/>' +
            '<path d="M126 56q34-17 68 0" fill="none" stroke="' + head.c2 + '" stroke-width="3.4"/>';
     else if (head.art !== 'none') {
-      s += '<path d="M120 54q-2-42 40-44q42 2 40 44q-40-14-80 0z" fill="' + head.c1 + '"/>' +
+      part += '<path d="M120 54q-2-42 40-44q42 2 40 44q-40-14-80 0z" fill="' + head.c1 + '"/>' +
         '<path d="M120 54q40-14 80 0l-2 12q-38-12-76 0z" fill="#000" opacity=".2"/>' +
         '<path d="M196 48q18 4 14 24M198 42q16-2 20 12" fill="none" stroke="' + head.c1 + '" stroke-width="6" stroke-linecap="round"/>' +
         '<path d="M160 12v34M132 18q6 14 4 30M188 18q-6 14-4 30" fill="none" stroke="#000" stroke-width="2.4" opacity=".2"/>';
-      if (head.art === 'geocap' || head.art === 'honourscap') s += geoPattern(head.c2, 132, 22, 58, 26, 18);
-      if (head.art === 'pulsecap') s += '<path d="' + pulsePath(128,36,64,20) + '" fill="none" stroke="' + head.c2 + '" stroke-width="3"/>';
-      if (head.art === 'honourscap') s += '<circle cx="160" cy="34" r="9" fill="' + head.c2 + '"/><path d="M160 29v10M155 34h10" stroke="#2a173d" stroke-width="3" stroke-linecap="round"/>';
+      if (head.art === 'geocap' || head.art === 'honourscap') part += geoPattern(head.c2, 132, 22, 58, 26, 18);
+      if (head.art === 'pulsecap') part += '<path d="' + pulsePath(128,36,64,20) + '" fill="none" stroke="' + head.c2 + '" stroke-width="3"/>';
+      if (head.art === 'honourscap') part += '<circle cx="160" cy="34" r="9" fill="' + head.c2 + '"/><path d="M160 29v10M155 34h10" stroke="#2a173d" stroke-width="3" stroke-linecap="round"/>';
     }
+
+    fig += part; part = '';
 
     /* nurse kit: badge, pens, stethoscope, clipboard */
     function badge(x, y) {
@@ -1073,25 +1287,31 @@
         '<circle cx="202" cy="206" r="17" fill="' + metal + '"/><circle cx="202" cy="206" r="12" fill="#453257"/>' +
         '<circle cx="202" cy="206" r="6" fill="' + c + '"/>';
     }
-    if (kit.art === 'badge') s += badge(188, 158);
-    if (kit.art === 'steth') s += stethoscope(kit.c1, kit.c2);
-    if (kit.art === 'both' || kit.art === 'mentor') s += stethoscope(kit.c1, '#d8cfe0') + badge(102, 164);
+    if (kit.art === 'badge') part += badge(188, 158);
+    if (kit.art === 'steth') part += stethoscope(kit.c1, kit.c2);
+    if (kit.art === 'both' || kit.art === 'mentor') part += stethoscope(kit.c1, '#d8cfe0') + badge(102, 164);
     if (kit.art === 'pens' || kit.art === 'mentor')
-      s += (kit.art === 'pens' ? badge(188, 158) : '') +
+      part += (kit.art === 'pens' ? badge(188, 158) : '') +
         '<rect x="118" y="182" width="6" height="34" rx="3" fill="#5a6fc0" transform="rotate(-7 121 199)"/>' +
         '<rect x="130" y="180" width="6" height="36" rx="3" fill="' + kit.c1 + '" transform="rotate(5 133 198)"/>' +
         '<rect x="141" y="184" width="7" height="30" rx="3.5" fill="#f8eff6"/>' +
         '<circle cx="144.5" cy="182" r="4.4" fill="#ffc4a3"/>';
     if (kit.art === 'clipboard' || kit.art === 'mentor')
-      s += '<g transform="rotate(-7 76 286)"><rect x="42" y="228" width="68" height="112" rx="8" fill="' + (kit.art==='clipboard'?kit.c1:'#33204a') + '"/>' +
+      part += '<g transform="rotate(-7 76 286)"><rect x="42" y="228" width="68" height="112" rx="8" fill="' + (kit.art==='clipboard'?kit.c1:'#33204a') + '"/>' +
         '<rect x="50" y="240" width="52" height="92" rx="4" fill="#f8eff6"/>' +
         '<rect x="64" y="222" width="24" height="16" rx="6" fill="#b9a8d9"/>' +
         '<path d="M57 258h38M57 274h38M57 290h26" stroke="#a88bb0" stroke-width="4" stroke-linecap="round"/>' +
         '<path d="' + pulsePath(55,318,42,20) + '" fill="none" stroke="#8a4f7d" stroke-width="3"/></g>';
+    fig += scaleX(part, geo.kit); part = '';
     if (bag.art === 'pack' || bag.art === 'geopack')
-      s += '<path d="M204 118q22 42 10 104" fill="none" stroke="' + bag.c1 + '" stroke-width="13"/>' +
+      part += '<path d="M204 118q22 42 10 104" fill="none" stroke="' + bag.c1 + '" stroke-width="13"/>' +
            '<path d="M204 118q22 42 10 104" fill="none" stroke="' + bag.c2 + '" stroke-width="3.4" stroke-dasharray="8 7"/>';
 
+    fig += scaleX(part, geo.torso);
+    /* Height: one uniform scale about the soles, so a shorter nurse is
+       the same nurse smaller, never a squashed one, feet on the floor. */
+    s += geo.height === 1 ? fig
+      : '<g transform="translate(160 456) scale(' + num(geo.height) + ') translate(-160 -456)">' + fig + '</g>';
     return '<svg viewBox="' + (opts.viewBox || '0 0 320 480') + '" role="img" aria-label="' +
       escapeHtml(opts.label || 'Your nurse in scrubs') + '" xmlns="http://www.w3.org/2000/svg">' + s + '</svg>';
   }
@@ -1111,6 +1331,9 @@
     linkTerms: linkTerms, richText: richText, questionLeakGuard: questionLeakGuard,
     flashcardFrontGuard: flashcardFrontGuard, definitionLeaks: definitionLeaks,
     escapeHtml: escapeHtml, characterSVG: characterSVG, visualFor: visualFor,
+    APPEARANCE_OPTIONS: APPEARANCE_OPTIONS, DEFAULT_APPEARANCE: DEFAULT_APPEARANCE,
+    sanitizeAppearance: sanitizeAppearance, setAppearance: setAppearance,
+    appearanceGeometry: appearanceGeometry,
     effectiveDailyStreak: effectiveDailyStreak, shuffle: shuffle
   };
   root.QuizCore = CORE;
@@ -1233,7 +1456,7 @@
       '<p class="small muted">' + save.totalAnswered + ' answered · ' +
       (save.totalAnswered ? Math.round(save.totalCorrect / save.totalAnswered * 100) : 0) +
       ' percent correct · best streak ' + save.bestStreak + ' · ' + save.coins + ' coins</p></div></div>' +
-      '<div class="hero-art">' + characterSVG(save.equipped, { uid: 'hero' }) + '</div></section>';
+      '<div class="hero-art">' + characterSVG(save.equipped, { uid: 'hero', appearance: save.appearance }) + '</div></section>';
 
     html += '<section class="section"><h2>Choose a round</h2>' + levelChips(levelFilter, 'level-filter') +
       '<p class="small muted">The level filter shapes every round below except Retry Missed, which always includes everything you have missed.</p>' +
@@ -1452,7 +1675,7 @@
       '<button type="button" class="btn btn-primary" data-action="again">Play this round again</button>' +
       '<button type="button" class="btn btn-ghost" data-action="nav" data-screen="shop">Open the shop</button>' +
       '<button type="button" class="btn btn-ghost" data-action="nav" data-screen="home">All rounds</button></div></div>' +
-      '<div class="hero-art">' + characterSVG(save.equipped, { uid: 'results' }) + '</div></section>';
+      '<div class="hero-art">' + characterSVG(save.equipped, { uid: 'results', appearance: save.appearance }) + '</div></section>';
   }
 
   /* ================= flashcards screen ================= */
@@ -1622,23 +1845,61 @@
     var equipped = Object.assign({}, save.equipped);
     equipped[item.slot] = item.id;
     return characterSVG(equipped, { uid: 'p' + item.id.replace(/-/g, ''), viewBox: PREVIEW_BOX[item.slot],
+                                     appearance: save.appearance,
                                      label: 'Preview of ' + item.name + ' on your nurse' });
   }
+  /* Who the nurse is, always free and kept apart from the coin shop:
+     traits a person picks, no race or gender button. Choices save on
+     this device and travel in backup codes with everything else. */
+  function renderCharacterPanel() {
+    var a = sanitizeAppearance(save.appearance);
+    var groups = [
+      ['skin', 'Skin tone'], ['hairStyle', 'Hair or covering'],
+      ['hairColor', 'Hair colour']
+    ];
+    if (a.hairStyle === 'hijab') groups.push(['covering', 'Hijab colour']);
+    groups = groups.concat([['body', 'Body'], ['build', 'Build'],
+                            ['height', 'Height'], ['facialHair', 'Facial hair']]);
+    var html = '<section class="card appearance"><h2>Your character, always free</h2>' +
+      '<p class="muted">Skin tone, hair, body, build, height and facial hair cost no coins, ever. ' +
+      'Your choices save on this device and travel in your backup code, and every scrubs top, coat, ' +
+      'cap and bag in the shop is fitted to the nurse you pick.</p>';
+    groups.forEach(function (g) {
+      var key = g[0];
+      html += '<div class="appearance-group" role="group" aria-label="' + esc(g[1]) + '">' +
+        '<h3>' + esc(g[1]) + '</h3><div class="chip-row">';
+      APPEARANCE_OPTIONS[key].forEach(function (o) {
+        var swatch = o.skin || o.c;
+        html += '<button type="button" class="chip' + (a[key] === o.id ? ' active' : '') +
+          '" aria-pressed="' + (a[key] === o.id) + '" data-action="appearance" data-key="' + key +
+          '" data-id="' + o.id + '">' +
+          (swatch ? '<span class="swatch" aria-hidden="true" style="background:' + swatch + '"></span>' : '') +
+          esc(o.label) + '</button>';
+      });
+      html += '</div>';
+      if (key === 'facialHair' && a.hairStyle === 'hijab')
+        html += '<p class="small muted">Covered while the hijab is on. Your choice is kept for when you change the hair.</p>';
+      html += '</div>';
+    });
+    return html + '<div class="button-row"><button type="button" class="btn btn-ghost" ' +
+      'data-action="reset-appearance">Back to the original nurse</button></div></section>';
+  }
   function renderShop() {
-    var html = '<section class="shop-top"><div class="shop-art">' + characterSVG(save.equipped, { uid: 'shop' }) + '</div>' +
+    var html = '<section class="shop-top"><div class="shop-art">' + characterSVG(save.equipped, { uid: 'shop', appearance: save.appearance }) + '</div>' +
       '<div><p class="eyebrow">Shop</p><h1>Dress your nurse for the night shift.</h1>' +
       '<p class="muted">' + SHOP_ITEMS.length + ' cosmetics and ' + POWER_UPS.length +
-      ' power-ups, every one at a fixed coin price. No real money, no random boxes. A correct answer pays 5 coins, finishing a round pays more, and spendable experience points exchange at 5 for 1 coin. Your level runs on lifetime points, so spending never lowers it.</p>' +
+      ' power-ups, every one at a fixed coin price. Who your nurse is (the Your character tab) is always free. No real money, no random boxes. A correct answer pays 5 coins, finishing a round pays more, and spendable experience points exchange at 5 for 1 coin. Your level runs on lifetime points, so spending never lowers it.</p>' +
       '<p><strong>' + save.coins + ' coins</strong> · ' + save.spendableXP + ' spendable experience points</p>' +
       '<div class="button-row"><button type="button" class="btn btn-ghost" data-action="exchange" data-amount="50">Exchange 50 experience points for 10 coins</button>' +
       '<button type="button" class="btn btn-ghost" data-action="exchange" data-amount="all">Exchange all</button></div></div></section>';
     html += '<div class="slot-tabs" role="tablist" aria-label="Shop sections">';
-    ['powerups'].concat(Object.keys(SLOT_LABELS)).forEach(function (slot) {
+    ['character', 'powerups'].concat(Object.keys(SLOT_LABELS)).forEach(function (slot) {
       html += '<button type="button" role="tab" aria-selected="' + (shopSlot === slot) +
         '" class="slot-tab' + (shopSlot === slot ? ' active' : '') + '\" data-action=\"slot\" data-slot=\"' + slot + '\">' +
-        esc(slot === 'powerups' ? 'Power-ups' : SLOT_LABELS[slot]) + '</button>';
+        esc(slot === 'character' ? 'Your character · Free' : slot === 'powerups' ? 'Power-ups' : SLOT_LABELS[slot]) + '</button>';
     });
     html += '</div>';
+    if (shopSlot === 'character') return html + renderCharacterPanel();
     if (shopSlot === 'powerups') {
       html += '<div class="shop-grid">';
       POWER_UPS.forEach(function (u) {
@@ -1844,6 +2105,17 @@
       toast('Flashcard markings reset.');
     }
     else if (action === 'slot') { shopSlot = el.dataset.slot; render(); }
+    else if (action === 'appearance') {
+      if (!setAppearance(save, el.dataset.key, id).ok) return;
+      persist(); render();
+      var again = document.querySelector('[data-action="appearance"][data-key="' + el.dataset.key +
+                                         '"][data-id="' + id + '"]');
+      if (again) again.focus({ preventScroll: true });
+    }
+    else if (action === 'reset-appearance') {
+      save.appearance = Object.assign({}, DEFAULT_APPEARANCE);
+      persist(); render(); toast('Back to the original nurse.');
+    }
     else if (action === 'power') {
       if (id === 'hint' || id === 'fifty-fifty') {
         var entry = current();

@@ -48,7 +48,7 @@ window.QUIZ_DATA = { version: 1,
 Then run `node test-engine.js`. The tests check the schema, not counts,
 so they should pass unchanged on the real file. No service worker
 version bump is needed for data (network-first,
-`healthcare-core-quiz-v2` since the diagrams joined the precache);
+`healthcare-core-quiz-v3` since character customization);
 bump it only if the precache list changes.
 If `flashcards` is absent or empty, the Cards tab and card mode hide
 themselves.
@@ -174,6 +174,36 @@ Challenge stakes only that question's payout; it never takes coins or
 points already owned. Power-ups are the first shop tab and a visible
 bar during every question.
 
+## Your character (always free)
+
+The shop's first tab, apart from the coin cosmetics: 8 skin shades,
+each with its own shading and lip colour; short / fade, curly, long,
+braids, bald, or a hijab (8 covering colours, scrubs caps and
+headbands sit over it); 10 hair colours; masculine, neutral, or
+feminine body; slimmer, average, or fuller build; shorter, average,
+or taller; facial hair on or off. Traits a person picks, deliberately
+no race or gender button and the same face for everyone; scrubs stay
+modest on every body. Choices save in the same save and travel in
+backup codes. The default is the launch nurse exactly (shade 7, short
+black hair, facial hair on, masculine, average build, taller, because
+the original tall figure fills the frame), and saves and backup codes
+written before customization have no appearance field and load as
+that nurse, byte-exact by test hash, every shop item included.
+
+Fitting: garments were drawn once in absolute coordinates, so arms,
+scrubs top and coat scale horizontally as one group about the centre
+line, trousers scale on their own, shoes are shifted to the leg
+stance without stretching, and kit and bag follow the torso at a
+damped rate so a badge stays on the chest and a tote stays in frame.
+Feminine also gets a shaped scrubs top (printed detail clipped to it)
+and a hip curve in the trousers colour. Height is one uniform scale
+about the soles, so a shorter nurse is smaller, never squashed, with
+feet on the floor. Honest limits: this is a fit, not a tailor. A long
+coat mostly hides the hips, kit circles (a stethoscope chestpiece) go
+at most about 9 percent oval on the fullest build, a shorter nurse's
+head is smaller too and sits lower in the cropped shop previews, and
+facial hair is one beard shape, covered (not erased) under a hijab.
+
 ## Accessibility and offline
 
 Phone first, large tap targets, focus rings, aria labels and live
@@ -189,6 +219,9 @@ and offline after the first visit.
 economy numbers, power-ups, save migration and unknown ids, backup
 round trip including card markings, flashcard filtering and anti-farm
 reward, the definition leak guard, every shop item drawing, and the
-diagrams: all 19 present, blank versions with zero text, labelled
+character customization (launch-nurse hashes, old save and old
+backup code, free choices, every body by build by height by hair,
+sample outfits, every shop item on non-default bodies, fitting
+bounds), and the diagrams: all 19 present, blank versions with zero text, labelled
 versions with text, every mapped id and diagram valid, coverage
 minimums, and the pre/post reveal rule.
