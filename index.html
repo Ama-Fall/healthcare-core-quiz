@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Healthcare Core Facts Quiz</title>
+<meta name="description" content="A personal healthcare core facts game: vitals, labs, organ systems, safety, red flags and medical terminology, with flashcards, a study reference, tappable definitions, levels, streaks, and a shop for your nurse. Works offline.">
+<meta name="theme-color" content="#180b24">
+<meta name="color-scheme" content="dark">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icon-192.png" sizes="192x192" type="image/png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Core Facts">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip-link" href="#app">Skip to content</a>
+<header class="site-header">
+  <div class="header-inner">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 48 48" width="38" height="38" aria-hidden="true">
+        <defs><linearGradient id="brand-grad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#4a245e"/><stop offset=".58" stop-color="#2c1a40"/><stop offset="1" stop-color="#3d214f"/>
+        </linearGradient></defs>
+        <rect width="48" height="48" rx="13" fill="url(#brand-grad)"/>
+        <circle cx="38" cy="10" r="5" fill="#ffc4a3"/><circle cx="36" cy="8.5" r="4.4" fill="#2c1a40"/>
+        <path d="M4 29h8l3-5 4 5h4l3-14 5 20 3-6h10" fill="none" stroke="#ff9eb5" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M8 41h32" stroke="#a9b8ff" stroke-width="2.4" stroke-linecap="round" opacity=".7"/>
+        <circle cx="10" cy="10" r="2.2" fill="#9fe8c9"/>
+      </svg>
+      <span class="brand-name">Healthcare <strong>Core Facts</strong></span>
+    </div>
+    <div class="stats" id="stats" aria-label="Your progress"></div>
+  </div>
+  <div class="level-track" aria-hidden="true"><div class="level-fill" id="level-fill"></div></div>
+</header>
+<nav class="tab-bar" aria-label="Main">
+  <button type="button" data-action="nav" data-screen="home" id="tab-home">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h4l2-4 3 7 2.5-9 2 6H21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span>Quiz</span>
+  </button>
+  <button type="button" data-action="nav" data-screen="cards" id="tab-cards">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="15" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 6V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-1M7 11h7M7 15h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    <span>Cards</span>
+  </button>
+  <button type="button" data-action="nav" data-screen="reference" id="tab-reference">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="9" y="2" width="6" height="4" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 11h7M8.5 15h7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    <span>Reference</span>
+  </button>
+  <button type="button" data-action="nav" data-screen="shop" id="tab-shop">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1.2 12a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8zM8.5 10V6.5a3.5 3.5 0 0 1 7 0V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>
+    <span>Shop</span>
+  </button>
+  <button type="button" data-action="nav" data-screen="profile" id="tab-profile">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M21 20H3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    <span>Progress</span>
+  </button>
+</nav>
+<main id="app" class="app" tabindex="-1"><p class="loading">Loading the ward…</p></main>
+<footer class="site-footer">
+  <p>Personal study only. The ranges here are common adult study ranges, not clinical orders: real ranges vary by laboratory, age, pregnancy, and the patient in front of you. Always follow your laboratory, employer, and clinician instructions in real patient care.</p>
+</footer>
+<div class="term-scrim" id="term-scrim" hidden></div>
+<aside class="term-panel" id="term-panel" role="dialog" aria-modal="false" aria-labelledby="term-title" hidden>
+  <div class="term-panel-head">
+    <p class="term-kicker">Terminology</p>
+    <button type="button" class="icon-btn" data-action="close-term" id="term-close" aria-label="Close definition">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <h2 id="term-title"></h2>
+  <p class="term-full" id="term-full" hidden></p>
+  <p id="term-def"></p>
+  <div class="term-example" id="term-example-wrap" hidden>
+    <p class="term-example-label">Example</p><p id="term-example"></p>
+  </div>
+</aside>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

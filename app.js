@@ -1,0 +1,1854 @@
+'use strict';
+/* Healthcare Core Facts: a game-based study quiz, flashcards, and ward
+   reference. Plain JavaScript, no dependencies. Data-driven from
+   window.QUIZ_DATA (data.js). Progress is keyed by stable question and
+   card identifiers, so adding information later never wipes a save.
+
+   Data contract:
+     window.QUIZ_DATA = { version:1,
+       categories:[{id,title,blurb}],
+       questions:[{id,category,level:"basics"|"intermediate"|"advanced",
+                   q,choices:[4],answer:index,why,wrong:[4, null at answer]}],
+       glossary:[{id,term,aliases,def}],
+       reference:[{id,title,groups:[{title,items:[strings, **bold** ok]}]}],
+       sources:[{label,url}],
+       flashcards:[{id,category,level,front,back,tag}] }   (optional)
+
+   Engine patterns (levels, streaks, shop, power-ups, backup codes,
+   why-wrong teaching) follow Amadou's earlier quiz sites, rebuilt here
+   with an original "night shift on the ward" identity: deep plum and
+   aubergine, blush rose, periwinkle, soft mint and peach. Tappable
+   definitions add a leak guard the earlier sites do not have; see the
+   terminology section and README.md. */
+(function (root) {
+
+  var SAVE_KEY = 'healthcare-core-quiz-save-v1';
+  var BACKUP_MARKER = 'healthcare-core-quiz-backup-v1';
+  var XP_CORRECT = 10, XP_WRONG = 2, COINS_PER_CORRECT = 5;
+  var EXCHANGE_XP = 5;              /* 5 spendable experience points = 1 coin */
+  var CHALLENGE_BONUS_COINS = 10;
+  var COIN_RUSH_COINS = 4, COIN_RUSH_CORRECT = 5;   /* 20 coins at most */
+  var XP_BOOST_QUESTIONS = 5;
+  var HISTORY_LIMIT = 60;
+
+  /* ================= levels, streaks, dates ================= */
+  function int(v, fallback) {
+    var n = Math.floor(Number(v));
+    return isFinite(n) && n > 0 ? n : (fallback || 0);
+  }
+  function streakBonus(streak) {
+    if (streak >= 10) return 10;
+    if (streak >= 5) return 5;
+    if (streak >= 3) return 3;
+    return 0;
+  }
+  function streakMilestoneCoins(streak) {
+    if (streak === 5) return 5;
+    if (streak >= 10 && streak % 10 === 0) return 10;
+    return 0;
+  }
+  /* Level n to n+1 takes 100 + (n-1)*50 lifetime experience points.
+     Lifetime points never decrease, so spending can never lower a level. */
+  function xpForNextLevel(level) { return 100 + (level - 1) * 50; }
+  function levelInfo(lifetimeXP) {
+    var xp = int(lifetimeXP), level = 1, floor = 0;
+    while (xp >= floor + xpForNextLevel(level)) { floor += xpForNextLevel(level); level++; }
+    var need = xpForNextLevel(level);
+    return { level: level, intoLevel: xp - floor, needForNext: need,
+             remaining: floor + need - xp, fraction: need ? (xp - floor) / need : 0 };
+  }
+  function localDateStr(d) {
+    d = d || new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' +
+           String(d.getDate()).padStart(2, '0');
+  }
+  function previousDateStr(dateStr) {
+    var p = String(dateStr).split('-').map(Number);
+    return localDateStr(new Date(p[0], p[1] - 1, p[2] - 1));
+  }
+  function updateDailyStreak(save, today) {
+    today = today || localDateStr();
+    if (save.lastPlayDate === today) return save;
+    save.dailyStreak = save.lastPlayDate === previousDateStr(today) ? save.dailyStreak + 1 : 1;
+    save.lastPlayDate = today;
+    return save;
+  }
+  function effectiveDailyStreak(save, today) {
+    today = today || localDateStr();
+    return (save.lastPlayDate === today || save.lastPlayDate === previousDateStr(today))
+      ? save.dailyStreak : 0;
+  }
+
+  /* ================= shop catalogue =================
+     "Night shift on the ward": deep plum and aubergine, blush rose,
+     periwinkle, soft mint and peach. Cosmetics only, fixed prices, no
+     real money and no random boxes. Row shape:
+     [id, name, price, rarity, main colour, second colour, art]
+     Economy, from a streak of 0 with no boosts: a correct answer pays
+     5 coins; finishing a round of 5 or more pays 10 + 2 per full 5
+     questions; a perfect round of 5 or more adds 10. So a Quick 10 at
+     7 of 10 pays at least 35 + 14 = 49 coins (more with streak
+     milestones), and a perfect Quick 10 pays 89 coins. Paid cosmetics
+     start at 25 coins and power-ups at 12, so one normal session always
+     affords something meaningful. Spendable experience points can also
+     be exchanged at 5 for 1 coin. Flashcards never pay coins. */
+  var SLOT_LABELS = {
+    top: 'Scrubs tops', bottom: 'Scrubs bottoms', coat: 'Coats and layers',
+    head: 'Caps and headwear', accessory: 'Nurse kit', shoes: 'Shoes',
+    bag: 'Bags', background: 'Ward scenes', effect: 'Auras and effects',
+    theme: 'Themes'
+  };
+  var CATALOGUE = {
+    top: [
+      ['top-plum','Aubergine scrubs top',0,'Common','#5b3268','#ffb7c9','plain'],
+      ['top-peri','Periwinkle scrubs top',25,'Common','#5563b8','#c9d2ff','plain'],
+      ['top-rose','Blush rose scrubs top',35,'Common','#b84f72','#ffd9e2','plain'],
+      ['top-mint','Soft mint scrubs top',40,'Common','#2e8a74','#c9f5e3','trim'],
+      ['top-peach','Peach glow scrubs top',65,'Uncommon','#c2694a','#ffe0c7','trim'],
+      ['top-heartbeat','Heartbeat line scrubs top',85,'Uncommon','#2c1a40','#ff9eb5','pulse'],
+      ['top-chart','Chart grid scrubs top',130,'Rare','#43265a','#ffc4a3','geo'],
+      ['top-dawn','End of shift sunrise top',170,'Rare','#8e3f66','#ffc4a3','dawn'],
+      ['top-monitor','Ward monitor scrubs top',250,'Epic','#241332','#9fe8c9','monitor'],
+      ['top-charge','Charge nurse honours top',380,'Legendary','#4a245e','#ffc4a3','honours']
+    ],
+    bottom: [
+      ['bottom-plum','Aubergine scrubs trousers',0,'Common','#4c2a5a','#ffb7c9','plain'],
+      ['bottom-peri','Periwinkle trousers',25,'Common','#46539e','#c9d2ff','plain'],
+      ['bottom-slate','Slate drawstring trousers',35,'Common','#3b354d','#b9a8d9','plain'],
+      ['bottom-mint','Mint cargo scrubs trousers',45,'Common','#26735f','#c9f5e3','cargo'],
+      ['bottom-rose','Rose cargo scrubs trousers',70,'Uncommon','#8e3f66','#ffd9e2','cargo'],
+      ['bottom-piped','Peach piped trousers',110,'Rare','#2c1a40','#ffb38a','piped'],
+      ['bottom-chart','Chart grid trousers',180,'Rare','#38204e','#ffc4a3','geo'],
+      ['bottom-charge','Charge nurse honours trousers',270,'Epic','#3d1e52','#ffc4a3','honours']
+    ],
+    coat: [
+      ['coat-none','No coat or layer',0,'Common','#000000','#000000','none'],
+      ['coat-white','White nurse coat',60,'Uncommon','#f7eef5','#8a4f7d','lab'],
+      ['coat-vest','Plum fleece vest',80,'Uncommon','#3d214f','#ffb7c9','vest'],
+      ['coat-jacket','Periwinkle warm up jacket',130,'Rare','#3f4a94','#ff9eb5','jacket'],
+      ['coat-rose','Rose trimmed coat',190,'Rare','#f6e8ee','#b84f72','lab'],
+      ['coat-senior','Senior nurse coat',300,'Epic','#efe4f2','#c2694a','senior']
+    ],
+    head: [
+      ['head-none','No headwear',0,'Common','#000000','#000000','none'],
+      ['head-plum','Plum scrub cap',25,'Common','#5b3268','#ffb7c9','cap'],
+      ['head-rose','Blush scrub cap',35,'Common','#b84f72','#ffd9e2','cap'],
+      ['head-band','Mint headband',45,'Common','#2e8a74','#ffffff','band'],
+      ['head-chart','Chart grid scrub cap',90,'Uncommon','#43265a','#ffc4a3','geocap'],
+      ['head-peach','Peach shift cap',140,'Rare','#c2694a','#ffe0c7','cap'],
+      ['head-heartbeat','Heartbeat scrub cap',220,'Epic','#241332','#ff9eb5','pulsecap'],
+      ['head-charge','Charge nurse honours cap',340,'Legendary','#4a245e','#ffc4a3','honourscap']
+    ],
+    accessory: [
+      ['kit-badge','Nurse name badge',0,'Common','#f7eef5','#8a4f7d','badge'],
+      ['kit-steth','Plum stethoscope',40,'Common','#6e3a7d','#d8cfe0','steth'],
+      ['kit-rose','Rose stethoscope',70,'Uncommon','#c45a80','#f2e2e8','steth'],
+      ['kit-pens','Badge, pen and penlight',90,'Uncommon','#ffb38a','#8a4f7d','pens'],
+      ['kit-mint','Mint stethoscope and badge',140,'Rare','#2e8a74','#f7eef5','both'],
+      ['kit-clipboard','Ward rounds clipboard',180,'Rare','#7a4a3a','#f7eef5','clipboard'],
+      ['kit-premium','Cardiology stethoscope',260,'Epic','#241332','#9fe8c9','both'],
+      ['kit-mentor','Mentor nurse kit',380,'Legendary','#4a245e','#ffc4a3','mentor']
+    ],
+    shoes: [
+      ['shoes-white','White ward shoes',0,'Common','#efe6f0','#8a4f7d','plain'],
+      ['shoes-mint','Mint shift shoes',30,'Common','#2e8a74','#ffffff','plain'],
+      ['shoes-rose','Rose shift shoes',40,'Common','#b84f72','#ffffff','plain'],
+      ['shoes-peri','Periwinkle cushioned shoes',65,'Uncommon','#5563b8','#c9d2ff','cushion'],
+      ['shoes-peach','Peach cushioned shoes',95,'Uncommon','#c2694a','#ffe0c7','cushion'],
+      ['shoes-chart','Chart grid shift shoes',150,'Rare','#43265a','#ffc4a3','geo'],
+      ['shoes-heartbeat','Heartbeat line shoes',230,'Epic','#241332','#ff9eb5','pulse'],
+      ['shoes-charge','Charge nurse honours shoes',340,'Legendary','#4a245e','#ffc4a3','honours']
+    ],
+    bag: [
+      ['bag-none','No bag',0,'Common','#000000','#000000','none'],
+      ['bag-tote','Canvas study tote',35,'Common','#d9c2b0','#8a4f7d','tote'],
+      ['bag-pack','Plum backpack',60,'Uncommon','#3d214f','#ffb7c9','pack'],
+      ['bag-satchel','Rounds satchel',95,'Uncommon','#6b4a2f','#d9c2b0','satchel'],
+      ['bag-rose','Rose backpack',150,'Rare','#9c4468','#ffd9e2','pack'],
+      ['bag-chart','Chart grid study backpack',210,'Epic','#43265a','#ffc4a3','geopack'],
+      ['bag-mentor','Mentor rounds bag',320,'Legendary','#2c1a40','#ffc4a3','satchel']
+    ],
+    background: [
+      ['bg-ward','Night ward, warm lamps',0,'Common','#3d214f','#ffb7c9','clinic'],
+      ['bg-lab','Laboratory bench',45,'Common','#33204e','#a9b8ff','lab'],
+      ['bg-monitor','Monitor wall',75,'Uncommon','#241332','#9fe8c9','monitor'],
+      ['bg-library','Medical library',110,'Rare','#3a2347','#ffc4a3','library'],
+      ['bg-garden','Hospital garden at dusk',150,'Rare','#22332e','#9fe8c9','garden'],
+      ['bg-dawn','Shift change sunrise',200,'Epic','#4a2450','#ffb38a','dawn'],
+      ['bg-night','City outside the ward',280,'Epic','#1a0f2a','#a9b8ff','night'],
+      ['bg-hall','Heartbeat hall',400,'Legendary','#2a173d','#ff9eb5','hall']
+    ],
+    effect: [
+      ['fx-spark','Rose sparks',0,'Common','#ff9eb5','#a9b8ff','spark'],
+      ['fx-rings','Periwinkle rings',30,'Common','#a9b8ff','#9fe8c9','rings'],
+      ['fx-burst','Peach burst',50,'Uncommon','#ffb38a','#ff9eb5','burst'],
+      ['fx-confetti','Ward confetti',85,'Uncommon','#ffc4a3','#ff9eb5','confetti'],
+      ['fx-chart','Chart grid confetti',140,'Rare','#9fe8c9','#ffc4a3','geo'],
+      ['fx-heartbeat','Heartbeat wave',210,'Epic','#ff9eb5','#9fe8c9','pulse'],
+      ['fx-stars','Honours stars',320,'Legendary','#ffc4a3','#9fe8c9','stars']
+    ],
+    theme: [
+      ['theme-plum','Night shift plum',0,'Common','#ff9eb5','#a9b8ff','plum'],
+      ['theme-mint','Mint ward glow',60,'Uncommon','#9fe8c9','#ffc4a3','mint'],
+      ['theme-rose','Blush rounds',90,'Uncommon','#ffb7c9','#9fe8c9','rose'],
+      ['theme-peach','Peach lamp light',130,'Rare','#ffc4a3','#a9b8ff','peach'],
+      ['theme-peri','Periwinkle night',190,'Rare','#a9b8ff','#ff9eb5','peri'],
+      ['theme-dawn','Shift change dawn',280,'Epic','#ffb38a','#9fe8c9','dawn']
+    ]
+  };
+  var SHOP_ITEMS = [], ITEM_BY_ID = {}, DEFAULT_EQUIPPED = {};
+  Object.keys(CATALOGUE).forEach(function (slot) {
+    CATALOGUE[slot].forEach(function (r, i) {
+      var item = { slot: slot, id: r[0], name: r[1], price: r[2], rarity: r[3],
+                   c1: r[4], c2: r[5], art: r[6] };
+      SHOP_ITEMS.push(item); ITEM_BY_ID[item.id] = item;
+      if (i === 0) DEFAULT_EQUIPPED[slot] = item.id;
+    });
+  });
+  function freeItemIds() {
+    return SHOP_ITEMS.filter(function (i) { return i.price === 0; }).map(function (i) { return i.id; });
+  }
+  function exchangeXP(save, amount) {
+    var balance = int(save.spendableXP);
+    var want = amount === 'all' ? balance : Math.floor(Number(amount));
+    if (!isFinite(want) || want <= 0) return { ok: false, reason: 'amount', xp: 0, coins: 0 };
+    if (want > balance) return { ok: false, reason: 'xp', need: want - balance, xp: 0, coins: 0 };
+    var blocks = Math.floor(want / EXCHANGE_XP);
+    if (blocks <= 0) return { ok: false, reason: 'xp', need: EXCHANGE_XP - balance, xp: 0, coins: 0 };
+    save.spendableXP = balance - blocks * EXCHANGE_XP;
+    save.coins = int(save.coins) + blocks;
+    return { ok: true, xp: blocks * EXCHANGE_XP, coins: blocks };
+  }
+  function buyItem(save, id) {
+    var item = ITEM_BY_ID[id];
+    if (!item) return { ok: false, reason: 'unknown' };
+    if (save.ownedItems.indexOf(id) >= 0) return { ok: false, reason: 'owned', item: item };
+    if (int(save.coins) < item.price)
+      return { ok: false, reason: 'coins', need: item.price - int(save.coins), item: item };
+    save.coins = int(save.coins) - item.price;
+    save.ownedItems.push(id);
+    save.equipped[item.slot] = id;
+    return { ok: true, item: item };
+  }
+  function toggleEquip(save, id) {
+    var item = ITEM_BY_ID[id];
+    if (!item || save.ownedItems.indexOf(id) < 0) return { ok: false, reason: 'unowned' };
+    if (save.equipped[item.slot] === id && DEFAULT_EQUIPPED[item.slot] !== id) {
+      save.equipped[item.slot] = DEFAULT_EQUIPPED[item.slot];
+      return { ok: true, equipped: false, item: item };
+    }
+    save.equipped[item.slot] = id;
+    return { ok: true, equipped: true, item: item };
+  }
+
+  /* ================= power-ups =================
+     Deterministic study helpers. No timer, no opponent, nothing staked:
+     the challenge never takes coins or points you already own, a wrong
+     answer simply pays nothing for that question and uses the item up.
+     One experience point multiplier at a time; one choice-removing
+     helper per question; Second Chance catches a wrong attempt before
+     Streak Shield ever matters. */
+  var POWER_UPS = [
+    { id: 'double-xp', name: 'Double experience points', price: 15, icon: '×2',
+      short: 'Double points, next question',
+      desc: 'Doubles the experience points from your next answered question, right or wrong.',
+      earned: 'Reach a streak of 15.' },
+    { id: 'challenge', name: 'Night Shift Challenge', price: 20, icon: '×3',
+      short: 'Triple points plus 10 coins if right',
+      desc: 'Next question: right pays triple experience points plus 10 bonus coins. Wrong pays no points and no coins for that question and uses the challenge up. In-game points only. You never stake or lose anything you already own.',
+      earned: 'Finish a round of 20 or more at 80 percent or better.' },
+    { id: 'fifty-fifty', name: 'Narrow It Down', price: 20, icon: '50/50',
+      short: 'Removes 2 wrong choices',
+      desc: 'Removes exactly two wrong choices from this question. It can never remove the correct one.',
+      earned: 'Reach a streak of 30, and every 10 after that.' },
+    { id: 'hint', name: 'Hint: Clear One', price: 12, icon: '?',
+      short: 'Removes 1 wrong choice',
+      desc: 'A small hint that removes one wrong choice from this question.',
+      earned: 'Reach a streak of 5.' },
+    { id: 'streak-shield', name: 'Streak Shield', price: 18, icon: '◈',
+      short: 'One wrong keeps your streak',
+      desc: 'Stays ready until a final wrong answer would end a streak, then keeps that streak instead.',
+      earned: 'Reach a streak of 10.' },
+    { id: 'second-chance', name: 'Second Chance', price: 25, icon: '↺',
+      short: 'Retry one wrong attempt',
+      desc: 'Stays ready until a wrong attempt. That attempt is not recorded, the choice is crossed out, and you answer the same question again.',
+      earned: 'Reach a streak of 20.' },
+    { id: 'coin-rush', name: 'Coin Rush', price: 24, icon: '●',
+      short: 'Plus 4 coins, next 5 correct',
+      desc: 'Adds 4 extra coins to each of your next 5 correct answers, 20 coins at most. The shop price is above that maximum on purpose, so it cannot be bought and farmed for a profit. Best earned.',
+      earned: 'Finish a perfect round of 10 or more.' },
+    { id: 'xp-boost', name: 'Experience Points Boost', price: 30, icon: '+50%',
+      short: 'Plus 50 percent points, next 5 questions',
+      desc: 'Adds 50 percent experience points, rounded up, to your next 5 answered questions.',
+      earned: 'Finish a perfect round of 20 or more.' }
+  ];
+  var POWER_UP_BY_ID = {};
+  POWER_UPS.forEach(function (u) { POWER_UP_BY_ID[u.id] = u; });
+  var STARTER_POWER_UPS = { 'double-xp': 2, 'challenge': 1, 'fifty-fifty': 1, 'hint': 2,
+                            'streak-shield': 1, 'second-chance': 1, 'coin-rush': 1, 'xp-boost': 1 };
+  function defaultActive() {
+    return { doubleXP: false, challenge: false, streakShield: false,
+             secondChance: false, coinRushLeft: 0, xpBoostLeft: 0 };
+  }
+  function sanitizePowerUps(raw, present) {
+    var out = {};
+    POWER_UPS.forEach(function (u) {
+      out[u.id] = present ? Math.min(999, int(raw && typeof raw === 'object' ? raw[u.id] : 0))
+                          : STARTER_POWER_UPS[u.id];
+    });
+    return out;
+  }
+  function sanitizeActive(raw) {
+    var out = defaultActive();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    ['doubleXP', 'challenge', 'streakShield', 'secondChance'].forEach(function (k) { out[k] = raw[k] === true; });
+    out.coinRushLeft = Math.min(COIN_RUSH_CORRECT, int(raw.coinRushLeft));
+    out.xpBoostLeft = Math.min(XP_BOOST_QUESTIONS, int(raw.xpBoostLeft));
+    return out;
+  }
+  function ensurePowerUps(save) {
+    save.powerUps = sanitizePowerUps(save.powerUps, 'powerUps' in save);
+    save.activeEffects = sanitizeActive(save.activeEffects);
+    if (typeof save.coins !== 'number' || !isFinite(save.coins)) save.coins = 0;
+    return save;
+  }
+  function grantPowerUp(save, id) {
+    if (!POWER_UP_BY_ID[id]) return null;
+    ensurePowerUps(save);
+    save.powerUps[id] = Math.min(999, save.powerUps[id] + 1);
+    return id;
+  }
+  function buyPowerUp(save, id) {
+    var item = POWER_UP_BY_ID[id];
+    if (!item) return { ok: false, reason: 'unknown' };
+    ensurePowerUps(save);
+    if (int(save.coins) < item.price)
+      return { ok: false, reason: 'coins', need: item.price - int(save.coins), item: item };
+    save.coins = int(save.coins) - item.price;
+    save.powerUps[id] = Math.min(999, save.powerUps[id] + 1);
+    return { ok: true, item: item, count: save.powerUps[id] };
+  }
+  function multiplierArmed(a) { return !!(a.doubleXP || a.challenge || a.xpBoostLeft > 0); }
+  /* Arm a lasting power-up. Choice-removing helpers go through
+     useElimination instead, because they act on one question. */
+  function activatePowerUp(save, id) {
+    ensurePowerUps(save);
+    var a = save.activeEffects;
+    if (!POWER_UP_BY_ID[id] || id === 'hint' || id === 'fifty-fifty') return { ok: false, reason: 'unknown' };
+    if (save.powerUps[id] <= 0) return { ok: false, reason: 'none' };
+    if ((id === 'double-xp' && a.doubleXP) || (id === 'challenge' && a.challenge) ||
+        (id === 'streak-shield' && a.streakShield) || (id === 'second-chance' && a.secondChance) ||
+        (id === 'coin-rush' && a.coinRushLeft > 0) || (id === 'xp-boost' && a.xpBoostLeft > 0))
+      return { ok: false, reason: 'armed' };
+    if (['double-xp', 'challenge', 'xp-boost'].indexOf(id) >= 0 && multiplierArmed(a))
+      return { ok: false, reason: 'multiplier' };
+    save.powerUps[id]--;
+    if (id === 'double-xp') a.doubleXP = true;
+    if (id === 'challenge') a.challenge = true;
+    if (id === 'streak-shield') a.streakShield = true;
+    if (id === 'second-chance') a.secondChance = true;
+    if (id === 'coin-rush') a.coinRushLeft = COIN_RUSH_CORRECT;
+    if (id === 'xp-boost') a.xpBoostLeft = XP_BOOST_QUESTIONS;
+    return { ok: true };
+  }
+  function shuffle(list, rng) {
+    var out = list.slice(), r = rng || Math.random;
+    for (var i = out.length - 1; i > 0; i--) {
+      var j = Math.floor(r() * (i + 1)), t = out[i]; out[i] = out[j]; out[j] = t;
+    }
+    return out;
+  }
+  /* Remove wrong displayed choices. Never the correct one, never one
+     already removed or crossed out. Returns the newly removed indexes. */
+  function useElimination(save, id, total, correctIndex, already, rng) {
+    ensurePowerUps(save);
+    if (id !== 'hint' && id !== 'fifty-fifty') return { ok: false, reason: 'unknown', removed: [] };
+    if (save.powerUps[id] <= 0) return { ok: false, reason: 'none', removed: [] };
+    var blocked = already || [];
+    var pool = [];
+    for (var i = 0; i < total; i++) if (i !== correctIndex && blocked.indexOf(i) < 0) pool.push(i);
+    /* Always leave at least one wrong choice standing, even after a
+       Second Chance has already crossed one out. */
+    var want = Math.min(id === 'fifty-fifty' ? 2 : 1, pool.length - 1);
+    if (want <= 0) return { ok: false, reason: 'nothing', removed: [] };
+    save.powerUps[id]--;
+    return { ok: true, removed: shuffle(pool, rng).slice(0, Math.min(want, pool.length)) };
+  }
+  function finishRoundRewards(save, score, total) {
+    ensurePowerUps(save);
+    var coins = 0, earned = [];
+    if (total >= 5) {
+      coins += 10 + Math.floor(total / 5) * 2;
+      if (score === total) coins += 10;
+    }
+    if (total >= 10 && score === total) earned.push(grantPowerUp(save, 'coin-rush'));
+    if (total >= 20 && score === total) earned.push(grantPowerUp(save, 'xp-boost'));
+    if (total >= 20 && total && score / total >= 0.8) earned.push(grantPowerUp(save, 'challenge'));
+    save.coins = int(save.coins) + coins;
+    return { coins: coins, earned: earned.filter(Boolean) };
+  }
+
+  /* ================= save shape ================= */
+  function defaultSave() {
+    return {
+      version: 1, lifetimeXP: 0, spendableXP: 0, coins: 0,
+      streak: 0, bestStreak: 0, dailyStreak: 0, lastPlayDate: '',
+      totalAnswered: 0, totalCorrect: 0, missed: [], perQuestion: {},
+      history: [], ownedItems: freeItemIds(),
+      equipped: Object.assign({}, DEFAULT_EQUIPPED),
+      powerUps: sanitizePowerUps(null, false), activeEffects: defaultActive(),
+      reducedMotion: false, cardMarks: {}, cardRewarded: []
+    };
+  }
+  function sanitizeSave(raw) {
+    var save = defaultSave();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return save;
+    ['lifetimeXP','spendableXP','coins','streak','bestStreak','dailyStreak',
+     'totalAnswered','totalCorrect'].forEach(function (k) { save[k] = int(raw[k]); });
+    save.lastPlayDate = /^\d{4}-\d{2}-\d{2}$/.test(raw.lastPlayDate || '') ? raw.lastPlayDate : '';
+    save.missed = Array.isArray(raw.missed)
+      ? Array.from(new Set(raw.missed.filter(function (x) { return typeof x === 'string' && x; }))) : [];
+    if (raw.perQuestion && typeof raw.perQuestion === 'object' && !Array.isArray(raw.perQuestion)) {
+      Object.keys(raw.perQuestion).forEach(function (id) {
+        var p = raw.perQuestion[id] || {};
+        save.perQuestion[id] = { right: int(p.right), wrong: int(p.wrong) };
+      });
+    }
+    save.history = Array.isArray(raw.history) ? raw.history.filter(function (h) {
+      return h && typeof h === 'object';
+    }).slice(0, HISTORY_LIMIT).map(function (h) {
+      return { mode: String(h.mode || 'Quiz'), score: int(h.score), total: int(h.total),
+               xp: int(h.xp), coins: int(h.coins), date: String(h.date || '') };
+    }) : [];
+    var owned = Array.isArray(raw.ownedItems) ? raw.ownedItems.filter(function (id) { return ITEM_BY_ID[id]; }) : [];
+    save.ownedItems = Array.from(new Set(freeItemIds().concat(owned)));
+    Object.keys(DEFAULT_EQUIPPED).forEach(function (slot) {
+      var id = raw.equipped && raw.equipped[slot];
+      save.equipped[slot] = (ITEM_BY_ID[id] && ITEM_BY_ID[id].slot === slot &&
+        save.ownedItems.indexOf(id) >= 0) ? id : DEFAULT_EQUIPPED[slot];
+    });
+    save.powerUps = sanitizePowerUps(raw.powerUps, 'powerUps' in raw);
+    save.activeEffects = sanitizeActive(raw.activeEffects);
+    save.reducedMotion = raw.reducedMotion === true;
+    save.cardMarks = {};
+    if (raw.cardMarks && typeof raw.cardMarks === 'object' && !Array.isArray(raw.cardMarks)) {
+      Object.keys(raw.cardMarks).forEach(function (id) {
+        if (raw.cardMarks[id] === 'known' || raw.cardMarks[id] === 'learning')
+          save.cardMarks[id] = raw.cardMarks[id];
+      });
+    }
+    save.cardRewarded = Array.isArray(raw.cardRewarded)
+      ? Array.from(new Set(raw.cardRewarded.filter(function (x) { return typeof x === 'string' && x; }))) : [];
+    return save;
+  }
+  /* Record one final answer. Second Chance is settled by the screen
+     before this runs, so a caught attempt never reaches the save. */
+  function applyAnswer(save, correct, questionId, today) {
+    ensurePowerUps(save);
+    updateDailyStreak(save, today || localDateStr());
+    var a = save.activeEffects, shieldUsed = false, earned = [];
+    var before = levelInfo(save.lifetimeXP).level;
+    if (correct) {
+      save.streak += 1;
+      save.bestStreak = Math.max(save.bestStreak, save.streak);
+      save.totalCorrect += 1;
+      save.missed = save.missed.filter(function (id) { return id !== questionId; });
+    } else {
+      if (a.streakShield && save.streak > 0) { a.streakShield = false; shieldUsed = true; }
+      else save.streak = 0;
+      if (questionId && save.missed.indexOf(questionId) < 0) save.missed.push(questionId);
+    }
+    save.totalAnswered += 1;
+    if (questionId) {
+      var p = save.perQuestion[questionId] || { right: 0, wrong: 0 };
+      if (correct) p.right++; else p.wrong++;
+      save.perQuestion[questionId] = p;
+    }
+    var xp = correct ? XP_CORRECT + streakBonus(save.streak) : XP_WRONG;
+    var coins = correct ? COINS_PER_CORRECT + streakMilestoneCoins(save.streak) : 0;
+    var challenge = a.challenge;
+    if (challenge) {
+      a.challenge = false;
+      if (correct) { xp *= 3; coins += CHALLENGE_BONUS_COINS; } else { xp = 0; coins = 0; }
+    } else if (a.doubleXP) { a.doubleXP = false; xp *= 2; }
+    else if (a.xpBoostLeft > 0) { a.xpBoostLeft--; xp = Math.ceil(xp * 1.5); }
+    if (correct && a.coinRushLeft > 0 && !(challenge && !correct)) {
+      a.coinRushLeft--; coins += COIN_RUSH_COINS;
+    }
+    save.lifetimeXP = int(save.lifetimeXP) + xp;
+    save.spendableXP = int(save.spendableXP) + xp;
+    save.coins = int(save.coins) + coins;
+    if (correct) {
+      var s = save.streak;
+      if (s === 5) earned.push(grantPowerUp(save, 'hint'));
+      if (s === 10) earned.push(grantPowerUp(save, 'streak-shield'));
+      if (s === 15) earned.push(grantPowerUp(save, 'double-xp'));
+      if (s === 20) earned.push(grantPowerUp(save, 'second-chance'));
+      if (s >= 30 && s % 10 === 0) earned.push(grantPowerUp(save, 'fifty-fifty'));
+    }
+    var after = levelInfo(save.lifetimeXP).level;
+    return { xp: xp, coins: coins, shieldUsed: shieldUsed, challenge: challenge,
+             earned: earned.filter(Boolean), levelUp: after > before ? after : 0 };
+  }
+  function recordHistory(save, mode, score, total, xp, coins, today) {
+    save.history.unshift({ mode: String(mode), score: int(score), total: int(total),
+      xp: int(xp), coins: int(coins), date: today || localDateStr() });
+    save.history = save.history.slice(0, HISTORY_LIMIT);
+    return save;
+  }
+  function encodeBackup(save) {
+    var text = JSON.stringify({ marker: BACKUP_MARKER, save: sanitizeSave(save) });
+    var bytes = new TextEncoder().encode(text), bin = '';
+    bytes.forEach(function (b) { bin += String.fromCharCode(b); });
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function decodeBackup(code) {
+    try {
+      var s = String(code || '').trim().replace(/-/g, '+').replace(/_/g, '/');
+      while (s.length % 4) s += '=';
+      var bin = atob(s), bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var parsed = JSON.parse(new TextDecoder().decode(bytes));
+      if (!parsed || parsed.marker !== BACKUP_MARKER) return null;
+      return sanitizeSave(parsed.save);
+    } catch (e) { return null; }
+  }
+
+
+
+  /* ================= data =================
+     Everything derives from window.QUIZ_DATA. No count, category, or
+     level is hard-coded into a mode, so adding questions, categories,
+     flashcards, or reference sections later (with stable identifiers)
+     needs no engine change and never breaks a save. Questions in a
+     category the data forgot to list still get a card. */
+  var LEVELS = ['basics', 'intermediate', 'advanced'];
+  function validItem(q) {
+    return q && q.id && Array.isArray(q.choices) && q.choices.length >= 2 &&
+      Number.isInteger(q.answer) && q.answer >= 0 && q.answer < q.choices.length;
+  }
+  function cleanLevel(v) { return LEVELS.indexOf(v) >= 0 ? v : 'basics'; }
+  function dedupe(list) {
+    var seen = {};
+    return list.filter(function (x) { if (seen[x.id]) return false; seen[x.id] = 1; return true; });
+  }
+  function normalizeData(raw) {
+    var source = raw && typeof raw === 'object' ? raw : {};
+    var questions = dedupe((Array.isArray(source.questions) ? source.questions : []).filter(validItem)
+      .map(function (q) {
+        return { id: String(q.id), category: String(q.category || 'general'), level: cleanLevel(q.level),
+                 q: String(q.q || ''), choices: q.choices.map(String), answer: q.answer,
+                 why: String(q.why || ''), wrong: Array.isArray(q.wrong) ? q.wrong : [] };
+      }));
+    var flashcards = dedupe((Array.isArray(source.flashcards) ? source.flashcards : [])
+      .filter(function (c) { return c && c.id && c.front && c.back; })
+      .map(function (c) {
+        return { id: String(c.id), category: String(c.category || 'general'), level: cleanLevel(c.level),
+                 front: String(c.front), back: String(c.back), tag: String(c.tag || '') };
+      }));
+    var categories = dedupe((Array.isArray(source.categories) ? source.categories : [])
+      .filter(function (c) { return c && c.id; })
+      .map(function (c) {
+        return { id: String(c.id), title: String(c.title || c.id), blurb: String(c.blurb || '') };
+      }));
+    questions.concat(flashcards).forEach(function (x) {
+      if (!categories.some(function (c) { return c.id === x.category; }))
+        categories.push({ id: x.category, title: x.category.replace(/[-_]/g, ' '), blurb: '' });
+    });
+    var glossary = (Array.isArray(source.glossary) ? source.glossary : []).filter(function (g) {
+      return g && g.term && g.def;
+    }).map(function (g) {
+      return { id: String(g.id || g.term), term: String(g.term),
+               aliases: Array.isArray(g.aliases) ? g.aliases.map(String) : [],
+               full: String(g.full || ''), def: String(g.def), example: String(g.example || '') };
+    });
+    var reference = (Array.isArray(source.reference) ? source.reference : [])
+      .filter(function (r) { return r && r.title; })
+      .map(function (r, i) {
+        return { id: String(r.id || 'reference-' + i), title: String(r.title),
+          groups: (Array.isArray(r.groups) ? r.groups : []).map(function (g) {
+            return { title: String((g && g.title) || ''),
+                     items: (g && Array.isArray(g.items) ? g.items : []).map(String) };
+          }) };
+      });
+    var sources = (Array.isArray(source.sources) ? source.sources : [])
+      .filter(function (s) { return s && s.label && /^https:\/\//.test(String(s.url || '')); })
+      .map(function (s) { return { label: String(s.label), url: String(s.url) }; });
+    return { version: source.version || 1, placeholder: source.placeholder === true,
+             categories: categories, questions: questions, glossary: glossary,
+             reference: reference, sources: sources, flashcards: flashcards };
+  }
+  /* levelFilter is 'all' or one of LEVELS. Retry Missed ignores it on
+     purpose: a missed question should never hide behind a filter. */
+  function poolForMode(data, mode, categoryId, missedIds, levelFilter) {
+    var qs = data.questions;
+    if (mode === 'missed') {
+      var byId = {};
+      qs.forEach(function (q) { byId[q.id] = q; });
+      return (missedIds || []).map(function (id) { return byId[id]; }).filter(Boolean);
+    }
+    if (levelFilter && levelFilter !== 'all')
+      qs = qs.filter(function (q) { return q.level === levelFilter; });
+    if (mode === 'terminology') return qs.filter(function (q) { return q.category === 'terminology'; });
+    if (mode === 'category') return qs.filter(function (q) { return q.category === categoryId; });
+    return qs.slice();   /* quick and full */
+  }
+  function wrongReasonFor(item, originalIndex) {
+    if (!item || originalIndex === item.answer) return '';
+    var r = Array.isArray(item.wrong) ? item.wrong[originalIndex] : null;
+    return typeof r === 'string' && r.trim() ? r.trim() : '';
+  }
+
+  /* ================= flashcards (pure logic) =================
+     Markings live in the same save, keyed by stable card identifier, so
+     future cards preserve old markings and removed cards never crash
+     anything (stats only count cards that exist now). Reward choice:
+     the first time a card is ever marked "Know it" it pays 2 experience
+     points and no coins, and the rewarded list survives a markings
+     reset, so flashcards cannot be farmed and the quiz economy stands. */
+  function filterFlashcards(cards, marks, opts) {
+    opts = opts || {}; marks = marks || {};
+    return (cards || []).filter(function (c) {
+      if (opts.category && opts.category !== 'all' && c.category !== opts.category) return false;
+      if (opts.level && opts.level !== 'all' && c.level !== opts.level) return false;
+      if (opts.onlyLearning && marks[c.id] !== 'learning') return false;
+      return true;
+    });
+  }
+  function cardStats(cards, marks) {
+    marks = marks || {};
+    var out = { total: (cards || []).length, known: 0, learning: 0, unmarked: 0 };
+    (cards || []).forEach(function (c) {
+      if (marks[c.id] === 'known') out.known++;
+      else if (marks[c.id] === 'learning') out.learning++;
+      else out.unmarked++;
+    });
+    return out;
+  }
+  function markCard(save, id, mark, today) {
+    if (!id || (mark !== 'known' && mark !== 'learning')) return { ok: false, xp: 0 };
+    if (!save.cardMarks || typeof save.cardMarks !== 'object') save.cardMarks = {};
+    if (!Array.isArray(save.cardRewarded)) save.cardRewarded = [];
+    updateDailyStreak(save, today || localDateStr());
+    save.cardMarks[id] = mark;
+    var xp = 0;
+    if (mark === 'known' && save.cardRewarded.indexOf(id) < 0) {
+      save.cardRewarded.push(id);
+      xp = 2;
+      save.lifetimeXP = int(save.lifetimeXP) + xp;
+      save.spendableXP = int(save.spendableXP) + xp;
+    }
+    return { ok: true, xp: xp };
+  }
+
+  /* ================= tappable terminology, without leaks =================
+     Standing rule: terminology is tappable on the same screen in
+     questions, choices, explanations, flashcards, and the reference.
+     The earlier NASM site links every term everywhere with no leak
+     handling at all; this engine beats that. Before answering:
+       1. If ANY choice contains ANY glossary term, NO choice is
+          definition-linked. Symmetric, so the absence of a link can
+          never point at the correct choice.
+       2. In the stem, a term is suppressed when it appears in any
+          choice, when the stem is definition-style ("what does X
+          mean", "term for", "called", and friends), or when its
+          glossary definition shares two or more content words (or any
+          number) with the correct choice, because then the definition
+          could hand over the answer. Other stem terms stay tappable.
+     After answering, everything links everywhere. Flashcards: the back
+     links fully; on the front, terms whose entry also appears on the
+     back, whose definition overlaps the back, or that make up the
+     front itself are suppressed, so a term card cannot give itself
+     away. Reference and study text always links fully. Suppression is
+     by glossary entry, so aliases cannot sneak the same definition in. */
+  function escapeHtml(text) {
+    return String(text == null ? '' : text).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function escapeRegExp(text) { return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+  function termKey(text) { return String(text || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+  function buildTermIndex(glossary) {
+    var index = Object.create(null);
+    (glossary || []).forEach(function (g) {
+      [g.term].concat(g.aliases || []).forEach(function (name) {
+        var k = termKey(name);
+        if (k.length >= 3 && !index[k]) index[k] = g;
+      });
+    });
+    return index;
+  }
+  /* Longest phrase first, boundaries without lookbehind (older Safari). */
+  function termMatcher(index) {
+    var keys = Object.keys(index || {}).filter(Boolean)
+      .sort(function (a, b) { return b.length - a.length; });
+    if (!keys.length) return null;
+    var pattern = keys.map(function (k) { return escapeRegExp(k).replace(/\s+/g, '\\s+'); }).join('|');
+    return new RegExp('(^|[^A-Za-z0-9_])(' + pattern + ')(?![A-Za-z0-9_])', 'gi');
+  }
+  function termEntriesIn(text, index, matcher) {
+    var found = {}, plain = String(text == null ? '' : text);
+    if (!matcher) return found;
+    matcher.lastIndex = 0;
+    var m;
+    while ((m = matcher.exec(plain)) !== null) {
+      var g = index[termKey(m[2])];
+      if (g) found[g.id] = g;
+      matcher.lastIndex = m.index + (m[1] || '').length + m[2].length;
+      if (!m[2].length) matcher.lastIndex++;
+    }
+    return found;
+  }
+  var STOP_WORDS = {};
+  ('the and for with that this from into are was were has have had not but or an of to in on at by is it as be ' +
+   'a patient body blood level levels normal usually means mean when which than more less over under per day ' +
+   'can may also one two its their they you your').split(' ').forEach(function (w) { STOP_WORDS[w] = 1; });
+  function contentTokens(text) {
+    var out = {};
+    (String(text || '').toLowerCase().match(/[a-z][a-z-]{2,}|\d+(?:\.\d+)?/g) || []).forEach(function (w) {
+      if (!STOP_WORDS[w]) out[w] = 1;
+    });
+    return out;
+  }
+  /* Would this definition give away that text? Any shared number, or
+     two or more shared content words, counts as a leak. */
+  function definitionLeaks(entry, text) {
+    var def = contentTokens(entry.def), target = contentTokens(text), shared = 0;
+    return Object.keys(target).some(function (w) {
+      if (!def[w]) return false;
+      if (/^\d/.test(w)) return true;
+      return ++shared >= 2;
+    });
+  }
+  var DEFINITION_STEM = /\b(what does|what is meant|meaning of|means\b|define|definition|term for|word for|called|known as|best describes|describes the|refers to|is the term|which term|what term)/i;
+  /* Returns {linkChoices, suppressedStemIds} for the pre-answer screen. */
+  function questionLeakGuard(q, index, matcher) {
+    var inChoices = {};
+    q.choices.forEach(function (c) {
+      Object.assign(inChoices, termEntriesIn(c, index, matcher));
+    });
+    var suppressed = {};
+    Object.keys(inChoices).forEach(function (id) { suppressed[id] = 1; });
+    var stem = termEntriesIn(q.q, index, matcher);
+    var definitionStyle = DEFINITION_STEM.test(q.q);
+    Object.keys(stem).forEach(function (id) {
+      if (definitionStyle || definitionLeaks(stem[id], q.choices[q.answer])) suppressed[id] = 1;
+    });
+    return { linkChoices: !Object.keys(inChoices).length, suppressedStemIds: suppressed };
+  }
+  /* Flashcard front: suppress the card's own term and anything whose
+     definition would reveal the back. */
+  function flashcardFrontGuard(card, index, matcher) {
+    var suppressed = {};
+    var back = termEntriesIn(card.back, index, matcher);
+    var front = termEntriesIn(card.front, index, matcher);
+    Object.keys(front).forEach(function (id) {
+      var entry = front[id];
+      if (back[id] || definitionLeaks(entry, card.back) ||
+          termKey(card.front).replace(/[?.!:]+$/, '') === termKey(entry.term) ||
+          card.front.trim().split(/\s+/).length <= 4) suppressed[id] = 1;
+    });
+    return suppressed;
+  }
+  /* Escape, then wrap known terms in real buttons. suppressedIds is a
+     set of glossary entry identifiers to leave as plain text. */
+  function linkTerms(text, index, matcher, suppressedIds) {
+    var plain = String(text == null ? '' : text);
+    if (!matcher) return escapeHtml(plain);
+    matcher.lastIndex = 0;
+    var out = '', last = 0, m;
+    while ((m = matcher.exec(plain)) !== null) {
+      var start = m.index + (m[1] || '').length, hit = m[2], key = termKey(hit);
+      var entry = index[key];
+      out += escapeHtml(plain.slice(last, start));
+      if (entry && !(suppressedIds && suppressedIds[entry.id])) {
+        out += '<button type="button" class="term" data-action="term" data-term="' +
+          escapeHtml(key) + '" aria-label="What does ' + escapeHtml(entry.term) + ' mean?">' +
+          escapeHtml(hit) + '</button>';
+      } else out += escapeHtml(hit);
+      last = start + hit.length;
+      matcher.lastIndex = last;
+      if (!hit.length) matcher.lastIndex++;
+    }
+    return out + escapeHtml(plain.slice(last));
+  }
+  /* Reference items may carry **bold**; link terms inside and outside. */
+  function richText(text, index, matcher) {
+    return String(text == null ? '' : text).split(/\*\*([^*]+)\*\*/g).map(function (part, i) {
+      var html = linkTerms(part, index, matcher);
+      return i % 2 ? '<strong>' + html + '</strong>' : html;
+    }).join('');
+  }
+
+  /* ================= character art =================
+     One tall, human-proportioned nurse drawn as layered vector art:
+     background, answer-effect aura, bag, scrubs trousers with drawstring
+     and pockets, shoes, arms, V-neck scrubs top with seams and pockets,
+     optional coat or layer, head and hair, cap, then nurse kit.
+     Every shop item changes real drawn detail, not only a colour name. */
+  function pulsePath(x, y, w, h) {
+    var s = w / 100;
+    return 'M' + x + ' ' + y + 'h' + 22*s + 'l' + 6*s + ' ' + (-h*.25) + 'l' + 6*s + ' ' + (h*.25) +
+      'h' + 8*s + 'l' + 5*s + ' ' + (h*.18) + 'l' + 7*s + ' ' + (-h) + 'l' + 6*s + ' ' + (h*.82) +
+      'h' + 9*s + 'l' + 7*s + ' ' + (-h*.3) + 'l' + 7*s + ' ' + (h*.3) + 'h' + 17*s;
+  }
+  function geoPattern(c, x, y, w, h, step) {
+    var out = '', r, col;
+    for (r = 0; r * step < h; r++) for (col = 0; col * step < w; col++) {
+      var cx = x + col * step + (r % 2 ? step / 2 : 0), cy = y + r * step, d = step * .3;
+      out += '<path d="M' + cx + ' ' + (cy-d) + 'l' + d + ' ' + d + 'l' + (-d) + ' ' + d + 'l' + (-d) + ' ' + (-d) +
+             'z" fill="none" stroke="' + c + '" stroke-width="1.6" opacity=".55"/>';
+    }
+    return out;
+  }
+  function bgSVG(item, u) {
+    var c1 = item.c1, c2 = item.c2, kind = item.art, extra = '', i;
+    var base = '<defs><linearGradient id="bg' + u + '" x1="0" y1="0" x2="0" y2="1">' +
+      '<stop offset="0" stop-color="' + c1 + '"/><stop offset="1" stop-color="#1c0f26"/></linearGradient></defs>' +
+      '<rect width="320" height="480" fill="url(#bg' + u + ')"/>' +
+      '<ellipse cx="160" cy="452" rx="118" ry="17" fill="#000" opacity=".28"/>';
+    if (kind === 'clinic') {
+      extra = '<rect x="22" y="42" width="92" height="128" rx="10" fill="#4a3568" opacity=".9"/>' +
+        '<path d="M68 42v128M22 106h92" stroke="#3d214f" stroke-width="6"/>' +
+        '<circle cx="48" cy="72" r="15" fill="#ffc4a3"/><path d="M22 170l34-34 26 20 32-28v42z" fill="#4f8a7a"/>' +
+        '<rect x="218" y="52" width="78" height="58" rx="8" fill="#241332"/><path d="' + pulsePath(226,86,62,30) + '" fill="none" stroke="' + c2 + '" stroke-width="3" stroke-linejoin="round"/>' +
+        '<rect x="226" y="132" width="70" height="104" rx="7" fill="#f2e6ef"/><path d="M238 156h46M238 184h46M238 212h46" stroke="#a88bb0" stroke-width="5" stroke-linecap="round"/>' +
+        '<rect x="12" y="330" width="112" height="18" rx="9" fill="#f7eef5"/><rect x="18" y="310" width="42" height="24" rx="10" fill="#fff"/>' +
+        '<path d="M28 348v58M108 348v58" stroke="#b9a8d9" stroke-width="7"/><circle cx="28" cy="414" r="8" fill="#b9a8d9"/><circle cx="108" cy="414" r="8" fill="#b9a8d9"/>' +
+        '<circle cx="272" cy="286" r="24" fill="#f7eef5"/><path d="M272 272v28M258 286h28" stroke="#8a4f7d" stroke-width="8" stroke-linecap="round"/>';
+    } else if (kind === 'lab') {
+      for (i = 0; i < 3; i++) {
+        var y = 66 + i * 74;
+        extra += '<rect x="16" y="' + (y+42) + '" width="288" height="8" rx="4" fill="#a9b8ff" opacity=".65"/>';
+        for (var j = 0; j < 9; j++) {
+          if (j > 3 && j < 6) continue;
+          var x = 28 + j * 32, cols = ['#ff9eb5','#ffc4a3','#9fe8c9','#a9b8ff','#c5b3ff'];
+          extra += '<rect x="' + x + '" y="' + y + '" width="13" height="42" rx="6" fill="#f2e6f5" opacity=".9"/>' +
+            '<rect x="' + (x+2) + '" y="' + (y+18+((j+i)%3)*5) + '" width="9" height="' + (22-((j+i)%3)*5) + '" rx="4" fill="' + cols[(j+i)%5] + '"/>' +
+            '<rect x="' + (x-1) + '" y="' + (y-6) + '" width="15" height="9" rx="3" fill="' + cols[(j+i+2)%5] + '"/>';
+        }
+      }
+      extra += '<rect x="8" y="360" width="304" height="18" rx="6" fill="#f2e6ef"/><rect x="24" y="378" width="70" height="66" fill="#2b183d"/><rect x="226" y="378" width="70" height="66" fill="#2b183d"/>';
+    } else if (kind === 'monitor' || kind === 'hall') {
+      for (i = 0; i < 6; i++) {
+        var mx = 14 + (i % 3) * 104, my = 38 + Math.floor(i / 3) * 104;
+        if (i === 1 || i === 4) continue;
+        extra += '<rect x="' + mx + '" y="' + my + '" width="92" height="76" rx="10" fill="#1e112c" stroke="#5a3a6e" stroke-width="3"/>' +
+          '<path d="' + pulsePath(mx+8, my+40, 76, 42) + '" fill="none" stroke="' + (i % 2 ? '#ffb38a' : c2) + '" stroke-width="3" stroke-linejoin="round"/>' +
+          '<circle cx="' + (mx+80) + '" cy="' + (my+12) + '" r="4" fill="#9fe8c9"/>';
+      }
+      if (kind === 'hall') extra += '<path d="M28 480V190a132 132 0 0 1 264 0v290" fill="none" stroke="' + c2 + '" stroke-width="5" opacity=".55"/>' +
+        '<path d="M52 480V205a108 108 0 0 1 216 0v275" fill="none" stroke="#ffc4a3" stroke-width="3" opacity=".6"/>' +
+        '<path d="' + pulsePath(18,330,284,64) + '" fill="none" stroke="' + c2 + '" stroke-width="4" opacity=".7" stroke-linejoin="round"/>';
+    } else if (kind === 'library') {
+      for (i = 0; i < 4; i++) {
+        var sy = 48 + i * 92;
+        extra += '<rect x="10" y="' + (sy+68) + '" width="300" height="9" fill="#6b4a2f"/>';
+        for (var b = 0; b < 14; b++) {
+          if (b > 5 && b < 9) continue;
+          var bx = 18 + b * 21, bc = ['#8a4f7d','#d96a86','#d98a5a','#5a6fc0','#3fa58a','#6e4a9e'][(b+i)%6];
+          extra += '<rect x="' + bx + '" y="' + (sy+((b*7+i*3)%12)) + '" width="15" height="' + (68-((b*7+i*3)%12)) + '" rx="2" fill="' + bc + '"/>' +
+            '<path d="M' + (bx+3) + ' ' + (sy+14) + 'h9" stroke="#fde8d8" stroke-width="2.5"/>';
+        }
+      }
+    } else if (kind === 'garden') {
+      extra = '<circle cx="262" cy="66" r="30" fill="#ffc4a3"/><circle cx="262" cy="66" r="44" fill="#ffc4a3" opacity=".18"/>' +
+        '<path d="M0 360q70-42 150-12t170-8v140H0z" fill="#23332e"/>';
+      for (i = 0; i < 12; i++) {
+        var px = 16 + i * 27, ph = 54 + (i * 37) % 70;
+        if (i > 4 && i < 8) continue;
+        extra += '<path d="M' + px + ' 470q' + (i%2?14:-14) + ' ' + (-ph/2) + ' 0 ' + (-ph) + '" fill="none" stroke="#58b89a" stroke-width="5" stroke-linecap="round"/>' +
+          '<ellipse cx="' + (px-10) + '" cy="' + (470-ph+16) + '" rx="15" ry="7" fill="#9fe8c9" transform="rotate(-32 ' + (px-10) + ' ' + (470-ph+16) + ')"/>' +
+          '<ellipse cx="' + (px+11) + '" cy="' + (470-ph+34) + '" rx="15" ry="7" fill="#4f8a7a" transform="rotate(28 ' + (px+11) + ' ' + (470-ph+34) + ')"/>' +
+          (i % 3 === 0 ? '<circle cx="' + px + '" cy="' + (462-ph) + '" r="7" fill="#ffb38a"/><circle cx="' + px + '" cy="' + (462-ph) + '" r="3" fill="#ffc4a3"/>' : '');
+      }
+    } else if (kind === 'dawn' || kind === 'night') {
+      extra = kind === 'dawn'
+        ? '<circle cx="160" cy="238" r="58" fill="#ffb38a"/><circle cx="160" cy="238" r="84" fill="#ffb38a" opacity=".2"/>'
+        : '<circle cx="264" cy="62" r="24" fill="#f7eef5"/><circle cx="254" cy="55" r="21" fill="#1a0f2a"/>';
+      if (kind === 'night') for (i = 0; i < 34; i++)
+        extra += '<circle cx="' + ((i*47)%310+5) + '" cy="' + ((i*31)%190+12) + '" r="' + (1+(i%3)*.7) + '" fill="#e6defc" opacity=".8"/>';
+      for (i = 0; i < 8; i++) {
+        var wx = i * 42 - 6, wh = 120 + (i * 53) % 130;
+        extra += '<rect x="' + wx + '" y="' + (480-wh) + '" width="40" height="' + wh + '" fill="#180d24"/>';
+        for (var wy = 480-wh+16; wy < 462; wy += 24)
+          for (var wj = 0; wj < 3; wj++)
+            if ((i + wj + wy) % 3) extra += '<rect x="' + (wx+6+wj*12) + '" y="' + wy + '" width="7" height="10" rx="1.5" fill="' + (kind==='dawn'?'#ffd2b0':'#ffc4a3') + '" opacity=".9"/>';
+      }
+    }
+    return base + extra;
+  }
+  function effectSVG(item) {
+    var out = '', i, x, y;
+    if (item.art === 'pulse')
+      return '<path d="' + pulsePath(20,250,280,86) + '" fill="none" stroke="' + item.c1 + '" stroke-width="5" opacity=".75" stroke-linejoin="round" stroke-linecap="round"/>';
+    if (item.art === 'rings') {
+      for (i = 0; i < 4; i++) out += '<ellipse cx="160" cy="252" rx="' + (82+i*22) + '" ry="' + (150+i*24) + '" fill="none" stroke="' + (i%2?item.c2:item.c1) + '" stroke-width="3" opacity="' + (.65-i*.13) + '"/>';
+      return out;
+    }
+    for (i = 0; i < 26; i++) {
+      var ang = i / 26 * Math.PI * 2;
+      x = 160 + Math.cos(ang) * (104 + (i % 3) * 20); y = 250 + Math.sin(ang) * (178 + (i % 4) * 16);
+      var c = i % 2 ? item.c2 : item.c1;
+      if (item.art === 'stars')
+        out += '<path d="M' + x + ' ' + (y-9) + 'l2.6 6 6.4.6-4.8 4.2 1.5 6.2-5.7-3.4-5.7 3.4 1.5-6.2-4.8-4.2 6.4-.6z" fill="' + c + '"/>';
+      else if (item.art === 'confetti' || item.art === 'geo')
+        out += '<rect x="' + (x-5) + '" y="' + (y-3) + '" width="10" height="6" rx="2" fill="' + c + '" transform="rotate(' + (i*37%160-80) + ' ' + x + ' ' + y + ')"/>';
+      else if (item.art === 'burst')
+        out += '<path d="M' + x + ' ' + y + 'l' + (Math.cos(ang)*16) + ' ' + (Math.sin(ang)*16) + '" stroke="' + c + '" stroke-width="4" stroke-linecap="round"/>';
+      else
+        out += '<path d="M' + x + ' ' + (y-8) + 'q2 6 8 8q-6 2-8 8q-2-6-8-8q6-2 8-8z" fill="' + c + '"/>';
+    }
+    return out;
+  }
+  function topDetail(item, u) {
+    if (item.art === 'pulse' || item.art === 'monitor')
+      return '<path d="' + pulsePath(112,196,96,34) + '" fill="none" stroke="' + item.c2 + '" stroke-width="3.4" stroke-linejoin="round"/>' +
+             (item.art === 'monitor' ? '<rect x="108" y="166" width="104" height="52" rx="9" fill="none" stroke="' + item.c2 + '" stroke-width="2" opacity=".65"/>' : '');
+    if (item.art === 'geo') return '<clipPath id="tc' + u + '"><path d="M104 118q56-18 112 0l10 132q-66 14-132 0z"/></clipPath><g clip-path="url(#tc' + u + ')">' + geoPattern(item.c2, 96, 126, 140, 130, 24) + '</g>';
+    if (item.art === 'dawn')
+      return '<circle cx="160" cy="202" r="25" fill="' + item.c2 + '"/><path d="M104 228q28-18 56 0t56 0v22q-56 12-112 0z" fill="#33204a" opacity=".75"/>';
+    if (item.art === 'honours')
+      return geoPattern(item.c2, 112, 150, 100, 92, 26) +
+        '<path d="M160 158l5 11 12 1.4-9 8 2.6 11.8L160 184l-10.6 6.2L152 178.4l-9-8 12-1.4z" fill="' + item.c2 + '"/>';
+    if (item.art === 'trim')
+      return '<path d="M100 238q60 13 120 0" fill="none" stroke="' + item.c2 + '" stroke-width="5"/>';
+    return '';
+  }
+  function characterSVG(equipped, opts) {
+    opts = opts || {};
+    var u = String(opts.uid || Math.random().toString(36).slice(2, 8)).replace(/[^A-Za-z0-9]/g, '');
+    function it(slot) { return ITEM_BY_ID[equipped[slot]] || ITEM_BY_ID[DEFAULT_EQUIPPED[slot]]; }
+    var top = it('top'), bot = it('bottom'), coat = it('coat'), head = it('head'),
+        kit = it('accessory'), shoes = it('shoes'), bag = it('bag');
+    var skin = '#6e432b', skinD = '#57331f', hair = '#17120f';
+    var s = bgSVG(it('background'), u) + effectSVG(it('effect'));
+
+    /* bag behind the body */
+    if (bag.art === 'pack' || bag.art === 'geopack')
+      s += '<rect x="206" y="128" width="58" height="118" rx="24" fill="' + bag.c1 + '"/>' +
+        '<rect x="216" y="176" width="38" height="48" rx="12" fill="#000" opacity=".18"/>' +
+        '<path d="M216 176h38" stroke="' + bag.c2 + '" stroke-width="4"/>' +
+        (bag.art === 'geopack' ? geoPattern(bag.c2, 214, 140, 48, 96, 20) : '') +
+        '<rect x="228" y="112" width="20" height="24" rx="10" fill="none" stroke="' + bag.c1 + '" stroke-width="7"/>';
+    if (bag.art === 'tote' || bag.art === 'satchel')
+      s += '<path d="M232 252l8 92q1 12 14 12h34q13 0 14-12l6-92z" fill="' + bag.c1 + '"/>' +
+        '<path d="M232 252h76l-4 30h-68z" fill="#000" opacity=".16"/>' +
+        '<rect x="256" y="274" width="22" height="14" rx="4" fill="' + bag.c2 + '"/>' +
+        '<path d="M244 252q-8-70 24-118" fill="none" stroke="' + bag.c1 + '" stroke-width="8"/>';
+
+    /* scrubs trousers: waistband, drawstring, pockets, seams, cuffs */
+    s += '<path d="M102 238h116l8 196q0 10-11 10h-34q-9 0-10-9l-11-128-11 128q-1 9-10 9h-34q-11 0-11-10z" fill="' + bot.c1 + '"/>' +
+      '<path d="M160 238v70M102 258h116" stroke="#000" stroke-width="3" opacity=".22"/>' +
+      '<path d="M150 248q10 8 20 0M156 252l-5 24M165 252l6 22" fill="none" stroke="' + bot.c2 + '" stroke-width="3.4" stroke-linecap="round"/>' +
+      '<circle cx="151" cy="279" r="3.4" fill="' + bot.c2 + '"/><circle cx="171" cy="277" r="3.4" fill="' + bot.c2 + '"/>' +
+      '<path d="M106 262q20 4 24 22l-4 26q-14 2-24-4zM214 262q-20 4-24 22l4 26q14 2 24-4z" fill="#000" opacity=".14"/>' +
+      '<path d="M106 262q20 4 24 22M214 262q-20 4-24 22" fill="none" stroke="#000" stroke-width="3" opacity=".28"/>' +
+      '<path d="M96 424h52M172 424h52" stroke="#000" stroke-width="4" opacity=".2"/>';
+    if (bot.art === 'cargo' || bot.art === 'honours')
+      s += '<rect x="98" y="326" width="38" height="48" rx="7" fill="#000" opacity=".16"/><rect x="184" y="326" width="38" height="48" rx="7" fill="#000" opacity=".16"/>' +
+        '<path d="M98 342h38M184 342h38" stroke="' + bot.c2 + '" stroke-width="3.4"/>' +
+        '<circle cx="117" cy="350" r="3.4" fill="' + bot.c2 + '"/><circle cx="203" cy="350" r="3.4" fill="' + bot.c2 + '"/>';
+    if (bot.art === 'piped' || bot.art === 'honours')
+      s += '<path d="M100 252l-4 178M220 252l4 178" stroke="' + bot.c2 + '" stroke-width="5"/>';
+    if (bot.art === 'geo') s += geoPattern(bot.c2, 108, 280, 108, 140, 26);
+
+    /* shoes */
+    [0, 1].forEach(function (side) {
+      var x = side ? 168 : 96, dir = side ? 1 : -1;
+      s += '<path d="M' + (x+4) + ' 448q-2-20 14-24h16q16 2 24 12q6 8-4 12z" fill="' + shoes.c1 + '"/>' +
+        '<path d="M' + (x+2) + ' 452h56" stroke="#f8eff6" stroke-width="8" stroke-linecap="round"/>' +
+        '<path d="M' + (x+16) + ' 430l16 4M' + (x+18) + ' 438l16 3" stroke="' + shoes.c2 + '" stroke-width="3.4" stroke-linecap="round"/>';
+      if (shoes.art === 'cushion' || shoes.art === 'honours')
+        s += '<path d="M' + (x+6) + ' 446h48" stroke="' + shoes.c2 + '" stroke-width="5" stroke-linecap="round" stroke-dasharray="7 6"/>';
+      if (shoes.art === 'pulse')
+        s += '<path d="' + pulsePath(x+8, 440, 44, 13) + '" fill="none" stroke="' + shoes.c2 + '" stroke-width="2.6"/>';
+    });
+
+    /* arms: scrub sleeves at the shoulder, forearms, hands.
+       Absolute mirrored points, so both sides match exactly. */
+    [0, 1].forEach(function (side) {
+      var m = side ? 1 : -1;
+      function X(o) { return 160 + m * o; }
+      function poly(points, fill) {
+        return '<path d="M' + points.map(function (q) { return X(q[0]) + ' ' + q[1]; }).join('L') +
+               'Z" fill="' + fill + '" stroke="' + fill + '" stroke-width="10" stroke-linejoin="round"/>';
+      }
+      var longSleeve = coat.art === 'lab' || coat.art === 'senior' || coat.art === 'jacket';
+      s += poly([[50,188],[76,184],[82,278],[62,286]], skin) +
+        '<ellipse cx="' + X(72) + '" cy="298" rx="12" ry="18" fill="' + skin + '"/>' +
+        '<path d="M' + X(66) + ' 306v11M' + X(73) + ' 308v11M' + X(80) + ' 304v10" stroke="' + skinD + '" stroke-width="2.4" stroke-linecap="round"/>' +
+        poly([[34,114],[58,118],[73,140],[79,188],[45,195],[37,142]], longSleeve ? coat.c1 : top.c1) +
+        '<path d="M' + X(45) + ' 192L' + X(79) + ' 186" stroke="#000" stroke-width="3" opacity=".22"/>';
+      if (longSleeve)
+        s += poly([[48,188],[78,184],[84,272],[60,280]], coat.c1) +
+             '<path d="M' + X(60) + ' 272L' + X(84) + ' 266" stroke="' + coat.c2 + '" stroke-width="4"/>';
+    });
+
+    /* scrubs top: shoulders, V-neck band, seams, chest and patch pockets */
+    s += '<path d="M104 118q56-18 112 0l10 132q-66 14-132 0z" fill="' + top.c1 + '"/>' +
+      '<path d="M104 118q10 66 4 132M216 118q-10 66-4 132" fill="none" stroke="#000" stroke-width="3" opacity=".18"/>' +
+      '<path d="M132 108l28 38 28-38q-28-10-56 0z" fill="' + skin + '"/>' +
+      '<path d="M128 106l32 44 32-44" fill="none" stroke="' + top.c2 + '" stroke-width="7" stroke-linejoin="round"/>' +
+      '<path d="M128 106l32 44 32-44" fill="none" stroke="#000" stroke-width="2" opacity=".22" stroke-linejoin="round"/>' +
+      topDetail(top, u) +
+      '<rect x="112" y="206" width="36" height="38" rx="6" fill="#000" opacity=".15"/>' +
+      '<rect x="176" y="206" width="36" height="38" rx="6" fill="#000" opacity=".15"/>' +
+      '<path d="M112 206h36M176 206h36" stroke="#000" stroke-width="3" opacity=".3"/>' +
+      '<path d="M118 244v-32M206 244v-32" stroke="#fff" stroke-width="1.8" opacity=".35" stroke-dasharray="4 4"/>';
+
+    /* coat or layer, worn open over the scrubs */
+    if (coat.art === 'lab' || coat.art === 'senior') {
+      s += '<path d="M132 104l-34 12-8 196q26 10 52 6l6-150-22-38z" fill="' + coat.c1 + '"/>' +
+        '<path d="M188 104l34 12 8 196q-26 10-52 6l-6-150 22-38z" fill="' + coat.c1 + '"/>' +
+        '<path d="M132 104l-6 26 22 38-14-58zM188 104l6 26-22 38 14-58z" fill="#e6d9e8"/>' +
+        '<path d="M126 130l22 38M194 130l-22 38" fill="none" stroke="' + coat.c2 + '" stroke-width="3.4"/>' +
+        '<rect x="98" y="252" width="38" height="44" rx="6" fill="#000" opacity=".08"/>' +
+        '<rect x="186" y="252" width="38" height="44" rx="6" fill="#000" opacity=".08"/>' +
+        '<path d="M98 252h38M186 252h38" stroke="#b8a6c2" stroke-width="3.4"/>' +
+        '<circle cx="150" cy="210" r="4" fill="' + coat.c2 + '"/><circle cx="150" cy="244" r="4" fill="' + coat.c2 + '"/><circle cx="150" cy="278" r="4" fill="' + coat.c2 + '"/>';
+      if (coat.art === 'senior')
+        s += '<path d="M104 150h24M192 150h24" stroke="' + coat.c2 + '" stroke-width="5"/>' +
+             '<circle cx="206" cy="176" r="10" fill="' + coat.c2 + '"/><path d="M206 170v12M200 176h12" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/>';
+    } else if (coat.art === 'vest' || coat.art === 'jacket') {
+      s += '<path d="M130 106l-32 12-6 140q28 10 54 4l4-104-24-34z" fill="' + coat.c1 + '"/>' +
+        '<path d="M190 106l32 12 6 140q-28 10-54 4l-4-104 24-34z" fill="' + coat.c1 + '"/>' +
+        '<path d="M150 158l-4 104M170 158l4 104" stroke="' + coat.c2 + '" stroke-width="4" stroke-dasharray="6 5"/>' +
+        '<rect x="128" y="176" width="7" height="16" rx="3" fill="' + coat.c2 + '"/>' +
+        '<path d="M104 226l30-10M216 226l-30-10" stroke="#000" stroke-width="4" opacity=".25"/>' +
+        '<path d="M126 104q34-14 68 0l-8 18q-26-10-52 0z" fill="' + coat.c1 + '"/>';
+    }
+
+    /* neck, head, hair, face */
+    s += '<rect x="146" y="82" width="28" height="34" rx="10" fill="' + skin + '"/>' +
+      '<path d="M146 92q14 10 28 0v14q-14 8-28 0z" fill="' + skinD + '" opacity=".55"/>' +
+      '<ellipse cx="124" cy="66" rx="7" ry="11" fill="' + skin + '"/><ellipse cx="196" cy="66" rx="7" ry="11" fill="' + skin + '"/>' +
+      '<path d="M126 44q0-24 34-24t34 24q2 34-10 50q-10 12-24 12t-24-12q-12-16-10-50z" fill="' + skin + '"/>' +
+      '<path d="M124 52q-4-36 36-38q40 2 36 38q-4-18-16-22q-20-7-40 0q-12 4-16 22z" fill="' + hair + '"/>' +
+      '<path d="M136 58q8-5 16-1M168 57q8-4 16 1" fill="none" stroke="' + hair + '" stroke-width="4" stroke-linecap="round"/>' +
+      '<ellipse cx="144" cy="68" rx="5.4" ry="6.4" fill="#1b120c"/><ellipse cx="176" cy="68" rx="5.4" ry="6.4" fill="#1b120c"/>' +
+      '<circle cx="146" cy="65.6" r="1.7" fill="#fff"/><circle cx="178" cy="65.6" r="1.7" fill="#fff"/>' +
+      '<path d="M160 68q4 10 0 15q-3 3-7 1" fill="none" stroke="' + skinD + '" stroke-width="3" stroke-linecap="round"/>' +
+      '<path d="M146 94q14 9 28 0" fill="none" stroke="#3c2317" stroke-width="4" stroke-linecap="round"/>' +
+      '<path d="M132 96q6 14 28 16q22-2 28-16q-4 20-28 21q-24-1-28-21z" fill="' + hair + '" opacity=".88"/>';
+
+    /* caps and headwear */
+    if (head.art === 'band')
+      s += '<path d="M124 50q36-20 72 0l-2 15q-34-16-68 0z" fill="' + head.c1 + '"/>' +
+           '<path d="M126 56q34-17 68 0" fill="none" stroke="' + head.c2 + '" stroke-width="3.4"/>';
+    else if (head.art !== 'none') {
+      s += '<path d="M120 54q-2-42 40-44q42 2 40 44q-40-14-80 0z" fill="' + head.c1 + '"/>' +
+        '<path d="M120 54q40-14 80 0l-2 12q-38-12-76 0z" fill="#000" opacity=".2"/>' +
+        '<path d="M196 48q18 4 14 24M198 42q16-2 20 12" fill="none" stroke="' + head.c1 + '" stroke-width="6" stroke-linecap="round"/>' +
+        '<path d="M160 12v34M132 18q6 14 4 30M188 18q-6 14-4 30" fill="none" stroke="#000" stroke-width="2.4" opacity=".2"/>';
+      if (head.art === 'geocap' || head.art === 'honourscap') s += geoPattern(head.c2, 132, 22, 58, 26, 18);
+      if (head.art === 'pulsecap') s += '<path d="' + pulsePath(128,36,64,20) + '" fill="none" stroke="' + head.c2 + '" stroke-width="3"/>';
+      if (head.art === 'honourscap') s += '<circle cx="160" cy="34" r="9" fill="' + head.c2 + '"/><path d="M160 29v10M155 34h10" stroke="#2a173d" stroke-width="3" stroke-linecap="round"/>';
+    }
+
+    /* nurse kit: badge, pens, stethoscope, clipboard */
+    function badge(x, y) {
+      return '<rect x="' + (x+12) + '" y="' + (y-14) + '" width="8" height="16" rx="3" fill="#b9a8d9"/>' +
+        '<rect x="' + x + '" y="' + y + '" width="34" height="46" rx="6" fill="#f8eff6"/>' +
+        '<rect x="' + x + '" y="' + y + '" width="34" height="11" rx="5" fill="#8a4f7d"/>' +
+        '<circle cx="' + (x+17) + '" cy="' + (y+22) + '" r="7" fill="' + skin + '"/>' +
+        '<path d="M' + (x+7) + ' ' + (y+36) + 'h20M' + (x+10) + ' ' + (y+42) + 'h14" stroke="#a88bb0" stroke-width="3" stroke-linecap="round"/>';
+    }
+    function stethoscope(c, metal) {
+      return '<path d="M140 110q-10 52 8 80q8 13 22 14" fill="none" stroke="' + c + '" stroke-width="7" stroke-linecap="round"/>' +
+        '<path d="M180 110q8 40-2 68q-4 12-14 20" fill="none" stroke="' + c + '" stroke-width="7" stroke-linecap="round"/>' +
+        '<path d="M166 204q14 8 24 2" fill="none" stroke="' + c + '" stroke-width="6" stroke-linecap="round"/>' +
+        '<path d="M140 110l-6 22M180 110l6 22" stroke="' + metal + '" stroke-width="5" stroke-linecap="round"/>' +
+        '<circle cx="133" cy="136" r="5" fill="' + metal + '"/><circle cx="187" cy="136" r="5" fill="' + metal + '"/>' +
+        '<circle cx="202" cy="206" r="17" fill="' + metal + '"/><circle cx="202" cy="206" r="12" fill="#453257"/>' +
+        '<circle cx="202" cy="206" r="6" fill="' + c + '"/>';
+    }
+    if (kit.art === 'badge') s += badge(188, 158);
+    if (kit.art === 'steth') s += stethoscope(kit.c1, kit.c2);
+    if (kit.art === 'both' || kit.art === 'mentor') s += stethoscope(kit.c1, '#d8cfe0') + badge(102, 164);
+    if (kit.art === 'pens' || kit.art === 'mentor')
+      s += (kit.art === 'pens' ? badge(188, 158) : '') +
+        '<rect x="118" y="182" width="6" height="34" rx="3" fill="#5a6fc0" transform="rotate(-7 121 199)"/>' +
+        '<rect x="130" y="180" width="6" height="36" rx="3" fill="' + kit.c1 + '" transform="rotate(5 133 198)"/>' +
+        '<rect x="141" y="184" width="7" height="30" rx="3.5" fill="#f8eff6"/>' +
+        '<circle cx="144.5" cy="182" r="4.4" fill="#ffc4a3"/>';
+    if (kit.art === 'clipboard' || kit.art === 'mentor')
+      s += '<g transform="rotate(-7 76 286)"><rect x="42" y="228" width="68" height="112" rx="8" fill="' + (kit.art==='clipboard'?kit.c1:'#33204a') + '"/>' +
+        '<rect x="50" y="240" width="52" height="92" rx="4" fill="#f8eff6"/>' +
+        '<rect x="64" y="222" width="24" height="16" rx="6" fill="#b9a8d9"/>' +
+        '<path d="M57 258h38M57 274h38M57 290h26" stroke="#a88bb0" stroke-width="4" stroke-linecap="round"/>' +
+        '<path d="' + pulsePath(55,318,42,20) + '" fill="none" stroke="#8a4f7d" stroke-width="3"/></g>';
+    if (bag.art === 'pack' || bag.art === 'geopack')
+      s += '<path d="M204 118q22 42 10 104" fill="none" stroke="' + bag.c1 + '" stroke-width="13"/>' +
+           '<path d="M204 118q22 42 10 104" fill="none" stroke="' + bag.c2 + '" stroke-width="3.4" stroke-dasharray="8 7"/>';
+
+    return '<svg viewBox="' + (opts.viewBox || '0 0 320 480') + '" role="img" aria-label="' +
+      escapeHtml(opts.label || 'Your nurse in scrubs') + '" xmlns="http://www.w3.org/2000/svg">' + s + '</svg>';
+  }
+
+  var CORE = {
+    SAVE_KEY: SAVE_KEY, SHOP_ITEMS: SHOP_ITEMS, ITEM_BY_ID: ITEM_BY_ID, POWER_UPS: POWER_UPS,
+    SLOT_LABELS: SLOT_LABELS, DEFAULT_EQUIPPED: DEFAULT_EQUIPPED, LEVELS: LEVELS,
+    levelInfo: levelInfo, streakBonus: streakBonus, streakMilestoneCoins: streakMilestoneCoins,
+    defaultSave: defaultSave, sanitizeSave: sanitizeSave, applyAnswer: applyAnswer,
+    finishRoundRewards: finishRoundRewards, recordHistory: recordHistory,
+    buyItem: buyItem, toggleEquip: toggleEquip, buyPowerUp: buyPowerUp,
+    activatePowerUp: activatePowerUp, useElimination: useElimination, exchangeXP: exchangeXP,
+    encodeBackup: encodeBackup, decodeBackup: decodeBackup,
+    normalizeData: normalizeData, poolForMode: poolForMode,
+    filterFlashcards: filterFlashcards, cardStats: cardStats, markCard: markCard,
+    wrongReasonFor: wrongReasonFor, buildTermIndex: buildTermIndex, termMatcher: termMatcher,
+    linkTerms: linkTerms, richText: richText, questionLeakGuard: questionLeakGuard,
+    flashcardFrontGuard: flashcardFrontGuard, definitionLeaks: definitionLeaks,
+    escapeHtml: escapeHtml, characterSVG: characterSVG,
+    effectiveDailyStreak: effectiveDailyStreak, shuffle: shuffle
+  };
+  root.QuizCore = CORE;
+  if (typeof module !== 'undefined' && module.exports) module.exports = CORE;
+  if (typeof document === 'undefined') return;
+
+  /* ================= browser screen ================= */
+  var DATA = normalizeData(root.QUIZ_DATA);
+  var TERM_INDEX = buildTermIndex(DATA.glossary);
+  var MATCHER = termMatcher(TERM_INDEX);
+  var app = document.getElementById('app');
+  var screen = 'home', quiz = null, shopSlot = 'top', lastRound = null, levelFilter = 'all';
+  var fc = { category: 'all', level: 'all', onlyLearning: false, shuffled: false,
+             order: null, index: 0, flipped: false };
+  var ACCENTS = ['#ff9eb5', '#a9b8ff', '#9fe8c9', '#ffc4a3', '#ffb7c9', '#c5b3ff'];
+
+  function loadSave() {
+    try { return sanitizeSave(JSON.parse(localStorage.getItem(SAVE_KEY) || 'null')); }
+    catch (e) { return defaultSave(); }
+  }
+  var save = loadSave();
+  function persist() {
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* private mode: play on */ }
+  }
+  function terms(text, suppressed) { return linkTerms(text, TERM_INDEX, MATCHER, suppressed); }
+  function rich(text) { return richText(text, TERM_INDEX, MATCHER); }
+  function esc(text) { return escapeHtml(text); }
+  function categoryById(id) { return DATA.categories.filter(function (c) { return c.id === id; })[0]; }
+  function levelLabel(l) { return l.charAt(0).toUpperCase() + l.slice(1); }
+  function reducedMotion() {
+    return save.reducedMotion || (root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+  function toast(text) {
+    var el = document.getElementById('toast');
+    el.textContent = text; el.hidden = false;
+    clearTimeout(toast.t);
+    toast.t = setTimeout(function () { el.hidden = true; }, 3200);
+  }
+  function applyTheme() {
+    var theme = ITEM_BY_ID[save.equipped.theme] || ITEM_BY_ID[DEFAULT_EQUIPPED.theme];
+    document.documentElement.style.setProperty('--accent', theme.c1);
+    document.documentElement.style.setProperty('--accent-2', theme.c2);
+    document.body.classList.toggle('reduced-motion', reducedMotion());
+  }
+  function renderHeader() {
+    var li = levelInfo(save.lifetimeXP);
+    document.getElementById('stats').innerHTML =
+      '<span class="stat stat-level"><span class="stat-label">Level</span>' + li.level + '</span>' +
+      '<span class="stat stat-xp" title="Lifetime experience points"><span class="stat-label">Experience points</span>' + save.lifetimeXP + '</span>' +
+      '<span class="stat stat-coins"><span class="stat-label">Coins</span>' + save.coins + '</span>' +
+      '<span class="stat stat-streak"><span class="stat-label">Streak</span>' + save.streak + '</span>' +
+      '<span class="stat stat-days"><span class="stat-label">Days</span>' + effectiveDailyStreak(save) + '</span>';
+    document.getElementById('level-fill').style.width = Math.round(li.fraction * 100) + '%';
+    var cardsTab = document.getElementById('tab-cards');
+    if (cardsTab) cardsTab.hidden = !DATA.flashcards.length;
+    ['home', 'cards', 'reference', 'shop', 'profile'].forEach(function (name) {
+      var tab = document.getElementById('tab-' + name);
+      if (!tab) return;
+      var on = screen === name || (name === 'home' && (screen === 'quiz' || screen === 'results'));
+      tab.classList.toggle('active', on);
+      if (on) tab.setAttribute('aria-current', 'page'); else tab.removeAttribute('aria-current');
+    });
+  }
+
+  function modeCard(mode, title, desc, count, accent, categoryId) {
+    return '<button type="button" class="mode-card" style="--card-accent:' + accent + '" data-action="start" data-mode="' +
+      mode + '"' + (categoryId ? ' data-category="' + esc(categoryId) + '"' : '') + (count ? '' : ' disabled') + '>' +
+      '<span class="mode-title">' + esc(title) + '</span><span class="mode-desc">' + esc(desc) + '</span>' +
+      '<span class="mode-count">' + (count ? count + (count === 1 ? ' question' : ' questions') : 'Nothing here yet') + '</span></button>';
+  }
+  function levelChips(current, action) {
+    return '<div class="chip-row" role="group" aria-label="Level filter">' +
+      ['all'].concat(LEVELS).map(function (l) {
+        return '<button type="button" class="chip' + (current === l ? ' active' : '') + '" data-action="' +
+          action + '" data-level="' + l + '" aria-pressed="' + (current === l) + '">' +
+          (l === 'all' ? 'All levels' : levelLabel(l)) + '</button>';
+      }).join('') + '</div>';
+  }
+  function renderHome() {
+    var li = levelInfo(save.lifetimeXP);
+    var all = poolForMode(DATA, 'full', null, save.missed, levelFilter).length;
+    var terminology = poolForMode(DATA, 'terminology', null, save.missed, levelFilter).length;
+    var missed = poolForMode(DATA, 'missed', null, save.missed).length;
+    var html = '';
+    if (DATA.placeholder)
+      html += '<p class="notice"><strong>Placeholder questions.</strong> The real question file has not been dropped in yet, so these are only here to test the site.</p>';
+    html += '<section class="hero"><div class="hero-copy">' +
+      '<p class="eyebrow">Night shift on the ward</p>' +
+      '<h1>Healthcare core facts, one quiet round at a time.</h1>' +
+      '<p class="muted">Vitals, labs, organ systems, safety, red flags and medical terminology, with tappable definitions, flashcards, a study reference, experience points (XP), levels, streaks, coins, and a shop for your nurse. Progress saves on this device.</p>' +
+      '<div class="level-card"><div><strong>Level ' + li.level + '</strong><span class="muted"> · ' + li.intoLevel + ' of ' + li.needForNext +
+      ' experience points to the next level</span></div><div class="bar"><span style="width:' + Math.round(li.fraction * 100) + '%"></span></div>' +
+      '<p class="small muted">' + save.totalAnswered + ' answered · ' +
+      (save.totalAnswered ? Math.round(save.totalCorrect / save.totalAnswered * 100) : 0) +
+      ' percent correct · best streak ' + save.bestStreak + ' · ' + save.coins + ' coins</p></div></div>' +
+      '<div class="hero-art">' + characterSVG(save.equipped, { uid: 'hero' }) + '</div></section>';
+
+    html += '<section class="section"><h2>Choose a round</h2>' + levelChips(levelFilter, 'level-filter') +
+      '<p class="small muted">The level filter shapes every round below except Retry Missed, which always includes everything you have missed.</p>' +
+      '<div class="mode-grid">' +
+      modeCard('quick', 'Quick 10', 'Ten mixed questions. The normal daily session.', Math.min(10, all), '#ffc4a3') +
+      modeCard('full', 'Full Run', 'Every question at this level, shuffled. A long shift.', all, '#ff9eb5') +
+      modeCard('terminology', 'Terminology', 'Medical words, prefixes, suffixes and what they really mean.', terminology, '#a9b8ff') +
+      modeCard('missed', 'Retry Missed', 'Only questions you have missed. Get one right and it leaves the list.', missed, '#9fe8c9') +
+      (DATA.flashcards.length
+        ? '<button type="button" class="mode-card" style="--card-accent:#c5b3ff" data-action="nav" data-screen="cards">' +
+          '<span class="mode-title">Flashcards</span><span class="mode-desc">The same facts as flip cards. Mark what you know and what you are still learning.</span>' +
+          '<span class="mode-count">' + DATA.flashcards.length + ' cards</span></button>' : '') +
+      '</div></section>';
+
+    html += '<section class="section"><h2>Practice by category</h2><div class="module-grid">';
+    DATA.categories.forEach(function (c, i) {
+      var qs = poolForMode(DATA, 'category', c.id, save.missed, levelFilter);
+      var everything = poolForMode(DATA, 'category', c.id, save.missed, 'all');
+      if (!everything.length) return;
+      var right = 0, seen = 0;
+      everything.forEach(function (q) {
+        var p = save.perQuestion[q.id];
+        if (p && (p.right || p.wrong)) { seen++; if (p.right) right++; }
+      });
+      html += '<button type="button" class="module-card" style="--card-accent:' + ACCENTS[i % ACCENTS.length] +
+        '" data-action="start" data-mode="category" data-category="' + esc(c.id) + '"' + (qs.length ? '' : ' disabled') + '>' +
+        '<span class="module-kicker">Category</span>' +
+        '<span class="module-title">' + esc(c.title) + '</span>' +
+        (c.blurb ? '<span class="mode-desc">' + esc(c.blurb) + '</span>' : '') +
+        '<span class="mode-count">' + qs.length + ' questions' +
+        (seen ? ' · ' + right + ' of ' + seen + ' seen answered right at least once' : '') + '</span>' +
+        '<span class="bar small-bar"><span style="width:' + (everything.length ? Math.round(right / everything.length * 100) : 0) + '%"></span></span></button>';
+    });
+    html += '</div></section>';
+    if (!DATA.questions.length)
+      html += '<p class="notice">No questions loaded. Check that data.js sits beside this page and sets window.QUIZ_DATA.</p>';
+    return html;
+  }
+
+  function startQuiz(mode, categoryId) {
+    var pool = poolForMode(DATA, mode, categoryId, save.missed, levelFilter);
+    if (!pool.length) { toast('Nothing to play in that round yet.'); return; }
+    pool = shuffle(pool);
+    if (mode === 'quick') pool = pool.slice(0, 10);
+    var category = categoryById(categoryId);
+    var labels = { quick: 'Quick 10', full: 'Full Run', terminology: 'Terminology',
+                   missed: 'Retry Missed', category: category ? category.title : 'Category practice' };
+    quiz = {
+      mode: mode, label: labels[mode] || 'Quiz', categoryId: categoryId || '',
+      items: pool.map(function (item) {
+        return { item: item, guard: questionLeakGuard(item, TERM_INDEX, MATCHER),
+                 order: shuffle(item.choices.map(function (_, i) { return i; })) };
+      }),
+      index: 0, score: 0, answered: false, chosen: -1, result: null,
+      removed: [], crossed: [], eliminationUsed: false, message: '',
+      xpEarned: 0, coinsEarned: 0, earned: [], finished: false
+    };
+    screen = 'quiz';
+    render();
+  }
+  function current() { return quiz.items[quiz.index]; }
+  function correctDisplay(entry) { return entry.order.indexOf(entry.item.answer); }
+
+  function powerUpBar() {
+    var a = save.activeEffects;
+    var armed = { 'double-xp': a.doubleXP, 'challenge': a.challenge, 'streak-shield': a.streakShield,
+                  'second-chance': a.secondChance, 'coin-rush': a.coinRushLeft > 0, 'xp-boost': a.xpBoostLeft > 0 };
+    var html = '<div class="power-bar" aria-label="Power-ups"><p class="power-label">Power-ups</p><div class="power-chips">';
+    POWER_UPS.forEach(function (u) {
+      var count = save.powerUps[u.id];
+      var elimination = u.id === 'hint' || u.id === 'fifty-fifty';
+      var disabled = quiz.answered || (!armed[u.id] && count <= 0) ||
+                     (elimination && quiz.eliminationUsed) || !!armed[u.id];
+      var note = armed[u.id] ? (u.id === 'coin-rush' ? a.coinRushLeft + ' left'
+                              : u.id === 'xp-boost' ? a.xpBoostLeft + ' left' : 'Ready') : '×' + count;
+      html += '<button type="button" class="power-chip' + (armed[u.id] ? ' armed' : '') +
+        '" data-action="power" data-id="' + u.id + '" title="' + esc(u.desc) + '" aria-label="' +
+        esc(u.name + '. ' + u.desc + ' You have ' + count + '.') + '"' + (disabled ? ' disabled' : '') + '>' +
+        '<span class="power-icon" aria-hidden="true">' + esc(u.icon) + '</span>' +
+        '<span class="power-name">' + esc(u.name) + '</span><span class="power-note">' + esc(note) + '</span></button>';
+    });
+    return html + '</div></div>';
+  }
+  function answerTeaching(entry) {
+    var item = entry.item, chosenOriginal = entry.order[quiz.chosen];
+    var correct = chosenOriginal === item.answer;
+    var html = '<div class="teaching ' + (correct ? 'good' : 'bad') + '" aria-live="polite">' +
+      '<h3>' + (correct ? 'Correct' : 'Not quite') + '</h3>';
+    if (!correct) {
+      var reason = wrongReasonFor(item, chosenOriginal);
+      html += '<p><strong>Why your answer is wrong:</strong> ' +
+        (reason ? terms(reason) : 'It does not match the standard facts for this question.') + '</p>';
+    }
+    html += '<p><strong>Why the correct answer is right:</strong> ' + terms(item.why) + '</p>';
+    var others = entry.order.filter(function (orig) {
+      return orig !== item.answer && orig !== chosenOriginal && wrongReasonFor(item, orig);
+    });
+    if (others.length) {
+      html += '<details class="others"><summary>Why the other choices are wrong</summary><ul>';
+      others.forEach(function (orig) {
+        html += '<li><strong>' + terms(item.choices[orig]) + ':</strong> ' + terms(wrongReasonFor(item, orig)) + '</li>';
+      });
+      html += '</ul></details>';
+    }
+    var r = quiz.result || {};
+    html += '<p class="reward-line">+' + (r.xp || 0) + ' experience points · +' + (r.coins || 0) + ' coins' +
+      (r.shieldUsed ? ' · Streak Shield kept your streak' : '') +
+      (r.levelUp ? ' · Level ' + r.levelUp + ' reached' : '') +
+      ((r.earned || []).length ? ' · Earned: ' + r.earned.map(function (id) { return POWER_UP_BY_ID[id].name; }).join(', ') : '') +
+      '</p></div>';
+    return html;
+  }
+  function renderQuiz() {
+    var entry = current(), item = entry.item;
+    var category = categoryById(item.category);
+    var kicker = (category ? category.title : item.category) + ' · ' + levelLabel(item.level);
+    var html = '<section class="quiz-head"><button type="button" class="btn btn-ghost" data-action="quit">Leave round</button>' +
+      '<p class="muted">' + esc(quiz.label) + ' · question ' + (quiz.index + 1) + ' of ' + quiz.items.length +
+      ' · score ' + quiz.score + '</p></section>' +
+      '<div class="bar quiz-bar"><span style="width:' + Math.round(quiz.index / quiz.items.length * 100) + '%"></span></div>' +
+      '<article class="card question-card"><p class="eyebrow">' + esc(kicker) + '</p>' +
+      '<h2 class="question">' +
+      (quiz.answered ? terms(item.q) : terms(item.q, entry.guard.suppressedStemIds)) + '</h2>';
+    if (quiz.message) html += '<p class="notice" aria-live="polite">' + esc(quiz.message) + '</p>';
+    html += '<div class="choices">';
+    entry.order.forEach(function (orig, display) {
+      var removed = quiz.removed.indexOf(display) >= 0;
+      var crossed = quiz.crossed.indexOf(display) >= 0;
+      var cls = 'choice', mark = '';
+      if (quiz.answered && orig === item.answer) { cls += ' correct'; mark = 'Correct answer'; }
+      else if (quiz.answered && display === quiz.chosen) { cls += ' wrong'; mark = 'Your answer'; }
+      if (removed) cls += ' removed';
+      if (crossed) cls += ' crossed';
+      var inactive = quiz.answered || removed || crossed;
+      /* A choice is a panel, not a button, so tappable definition buttons
+         can live inside it. The letter is the real keyboard button;
+         tapping anywhere else on the panel answers too. Before
+         answering, choices link only when no choice holds a glossary
+         term at all (see the leak guard); after, everything links. */
+      html += '<div class="' + cls + (inactive ? ' inactive' : '') + '" data-choice="' + display + '">' +
+        '<button type="button" class="choice-letter" data-action="answer" data-index="' + display +
+        '" aria-label="Answer ' + 'ABCD'[display] + ': ' + esc(item.choices[orig]) + '"' +
+        (inactive ? ' disabled' : '') + '>' + 'ABCD'[display] + '</button>' +
+        '<span class="choice-text">' +
+        ((quiz.answered || entry.guard.linkChoices) ? terms(item.choices[orig]) : esc(item.choices[orig])) +
+        '</span>' +
+        (mark ? '<span class="choice-mark">' + mark + '</span>' : '') +
+        (removed ? '<span class="choice-mark">Removed</span>' : '') +
+        (crossed && !quiz.answered ? '<span class="choice-mark">Crossed out</span>' : '') + '</div>';
+    });
+    html += '</div>';
+    if (quiz.answered) {
+      html += answerTeaching(entry) +
+        '<button type="button" class="btn btn-primary btn-wide" data-action="next">' +
+        (quiz.index + 1 >= quiz.items.length ? 'See results' : 'Next question') + '</button>';
+    } else {
+      html += powerUpBar();
+    }
+    return html + '</article>';
+  }
+  function answerChoice(display) {
+    if (!quiz || quiz.answered) return;
+    var entry = current();
+    if (quiz.removed.indexOf(display) >= 0 || quiz.crossed.indexOf(display) >= 0) return;
+    var correct = display === correctDisplay(entry);
+    if (!correct && save.activeEffects.secondChance) {
+      /* No reason, no correct answer, no definition change: the guard
+         stays exactly as it was, so nothing leaks before the retry. */
+      save.activeEffects.secondChance = false;
+      quiz.crossed.push(display);
+      quiz.message = 'Second Chance caught that attempt. It was not recorded. Answer the same question again.';
+      persist(); render(); return;
+    }
+    quiz.answered = true; quiz.chosen = display; quiz.message = '';
+    if (correct) quiz.score++;
+    quiz.result = applyAnswer(save, correct, entry.item.id);
+    quiz.xpEarned += quiz.result.xp;
+    quiz.coinsEarned += quiz.result.coins;
+    quiz.earned = quiz.earned.concat(quiz.result.earned);
+    persist(); render();
+    if (correct) celebrate();
+  }
+  function nextQuestion() {
+    if (quiz.index + 1 < quiz.items.length) {
+      quiz.index++; quiz.answered = false; quiz.chosen = -1; quiz.result = null;
+      quiz.removed = []; quiz.crossed = []; quiz.eliminationUsed = false; quiz.message = '';
+      render(); root.scrollTo(0, 0); return;
+    }
+    if (!quiz.finished) {
+      quiz.finished = true;
+      var bonus = finishRoundRewards(save, quiz.score, quiz.items.length);
+      quiz.coinsEarned += bonus.coins;
+      quiz.earned = quiz.earned.concat(bonus.earned);
+      recordHistory(save, quiz.label, quiz.score, quiz.items.length, quiz.xpEarned, quiz.coinsEarned);
+      lastRound = { mode: quiz.mode, label: quiz.label, categoryId: quiz.categoryId,
+                    score: quiz.score, total: quiz.items.length, xp: quiz.xpEarned,
+                    coins: quiz.coinsEarned, earned: quiz.earned };
+      persist();
+    }
+    screen = 'results'; render(); root.scrollTo(0, 0);
+  }
+  function renderResults() {
+    var r = lastRound || { label: 'Quiz', score: 0, total: 0, xp: 0, coins: 0, earned: [] };
+    var pct = r.total ? Math.round(r.score / r.total * 100) : 0;
+    return '<section class="hero"><div class="hero-copy"><p class="eyebrow">Round finished</p>' +
+      '<h1>' + r.score + ' of ' + r.total + ' · ' + pct + ' percent</h1>' +
+      '<p class="muted">' + esc(r.label) + '. You earned ' + r.xp + ' experience points and ' + r.coins +
+      ' coins, finishing bonus included. You now have ' + save.coins + ' coins.</p>' +
+      (r.earned.length ? '<p><strong>Power-ups earned:</strong> ' +
+        r.earned.map(function (id) { return POWER_UP_BY_ID[id] ? POWER_UP_BY_ID[id].name : id; }).join(', ') + '</p>' : '') +
+      '<div class="button-row">' +
+      '<button type="button" class="btn btn-primary" data-action="again">Play this round again</button>' +
+      '<button type="button" class="btn btn-ghost" data-action="nav" data-screen="shop">Open the shop</button>' +
+      '<button type="button" class="btn btn-ghost" data-action="nav" data-screen="home">All rounds</button></div></div>' +
+      '<div class="hero-art">' + characterSVG(save.equipped, { uid: 'results' }) + '</div></section>';
+  }
+
+  /* ================= flashcards screen ================= */
+  function fcDeck() {
+    var deck = filterFlashcards(DATA.flashcards, save.cardMarks, fc);
+    if (fc.shuffled && fc.order) {
+      var byId = {};
+      deck.forEach(function (c) { byId[c.id] = c; });
+      var ordered = fc.order.map(function (id) { return byId[id]; }).filter(Boolean);
+      deck.forEach(function (c) { if (fc.order.indexOf(c.id) < 0) ordered.push(c); });
+      deck = ordered;
+    }
+    fc.index = Math.max(0, Math.min(fc.index, Math.max(0, deck.length - 1)));
+    return deck;
+  }
+  function fcMove(step) {
+    var deck = fcDeck();
+    if (!deck.length) return;
+    fc.index = (fc.index + step + deck.length) % deck.length;
+    fc.flipped = false;
+    render();
+  }
+  function renderCards() {
+    var deck = fcDeck();
+    var overall = cardStats(DATA.flashcards, save.cardMarks);
+    var inFilter = cardStats(filterFlashcards(DATA.flashcards, save.cardMarks,
+      { category: fc.category, level: fc.level }), save.cardMarks);
+    var html = '<p class="eyebrow">Flashcards</p><h1>The facts, as cards.</h1>' +
+      '<p class="muted">Tap a card to flip it. Dotted words open their definition without flipping. ' +
+      'Keyboard: space flips, arrow keys move, K marks Know it, L marks Still learning.</p>' +
+      '<p class="fc-stats"><strong>' + overall.known + ' known</strong> · ' + overall.learning +
+      ' still learning · ' + overall.unmarked + ' unmarked, of ' + overall.total + ' cards' +
+      (fc.category !== 'all' || fc.level !== 'all'
+        ? ' <span class="muted">(this filter: ' + inFilter.known + ' known, ' + inFilter.learning +
+          ' still learning, ' + inFilter.unmarked + ' unmarked)</span>' : '') + '</p>' +
+      '<div class="fc-filters"><label>Category <select id="fc-category">' +
+      '<option value="all">All categories</option>' +
+      DATA.categories.filter(function (c) {
+        return DATA.flashcards.some(function (x) { return x.category === c.id; });
+      }).map(function (c) {
+        return '<option value="' + esc(c.id) + '"' + (fc.category === c.id ? ' selected' : '') + '>' + esc(c.title) + '</option>';
+      }).join('') + '</select></label>' +
+      levelChips(fc.level, 'fc-level') +
+      '<div class="chip-row">' +
+      '<button type="button" class="chip' + (fc.onlyLearning ? ' active' : '') + '" data-action="fc-learning" aria-pressed="' +
+      fc.onlyLearning + '">Still learning only</button>' +
+      '<button type="button" class="chip' + (fc.shuffled ? ' active' : '') + '" data-action="fc-shuffle" aria-pressed="' +
+      fc.shuffled + '">' + (fc.shuffled ? 'Shuffled · shuffle again' : 'Shuffle') + '</button>' +
+      (fc.shuffled ? '<button type="button" class="chip" data-action="fc-unshuffle">Back in order</button>' : '') +
+      '</div></div>';
+    if (!deck.length) {
+      return html + '<p class="notice">' + (fc.onlyLearning
+        ? 'Nothing marked Still learning in this filter. Either it is all known, or nothing is marked yet.'
+        : 'No cards in this filter yet.') + '</p>' + fcResetRow();
+    }
+    var card = deck[fc.index];
+    var category = categoryById(card.category);
+    var mark = save.cardMarks[card.id];
+    html += '<p class="fc-position">Card ' + (fc.index + 1) + ' of ' + deck.length +
+      (mark ? ' · <span class="fc-mark fc-mark-' + mark + '">' + (mark === 'known' ? 'Know it' : 'Still learning') + '</span>' : '') + '</p>' +
+      '<div class="bar fc-bar"><span style="width:' + Math.round((fc.index + 1) / deck.length * 100) + '%"></span></div>' +
+      '<div class="flashcard' + (fc.flipped ? ' flipped' : '') + '" id="flashcard" tabindex="0" role="button" ' +
+      'aria-label="' + (fc.flipped ? 'Card back. Activate to see the front.' : 'Card front. Activate to flip and see the answer.') + '">' +
+      '<div class="flashcard-inner">' +
+      '<div class="flashcard-face flashcard-front" ' + (fc.flipped ? 'aria-hidden="true" inert' : '') + '>' +
+        '<p class="fc-kicker">' + esc((category ? category.title : card.category) + ' · ' + levelLabel(card.level) +
+          (card.tag ? ' · ' + card.tag : '')) + '</p>' +
+        '<p class="fc-front-text">' + terms(card.front, flashcardFrontGuard(card, TERM_INDEX, MATCHER)) + '</p>' +
+        '<p class="fc-hint">Tap to flip</p></div>' +
+      '<div class="flashcard-face flashcard-back" ' + (fc.flipped ? '' : 'aria-hidden="true" inert') + '>' +
+        '<p class="fc-kicker">Answer' + (card.tag ? ' · ' + esc(card.tag) : '') + '</p>' +
+        '<p class="fc-back-text">' + terms(card.back) + '</p>' +
+        '<p class="fc-hint">Tap to flip back</p></div>' +
+      '</div></div>' +
+      '<div class="fc-actions">' +
+      '<button type="button" class="btn btn-ghost" data-action="fc-prev" aria-label="Previous card">← Previous</button>' +
+      '<button type="button" class="btn btn-learning" data-action="fc-mark" data-mark="learning">Still learning</button>' +
+      '<button type="button" class="btn btn-primary" data-action="fc-mark" data-mark="known">Know it</button>' +
+      '<button type="button" class="btn btn-ghost" data-action="fc-next" aria-label="Next card">Next →</button></div>' +
+      '<p class="small muted">Marking a card moves to the next one. The first time a card is ever marked Know it, it pays 2 experience points. Cards never pay coins, so the quiz stays the way to earn the shop.</p>';
+    return html + fcResetRow();
+  }
+  function fcResetRow() {
+    return '<div class="button-row"><button type="button" class="btn btn-danger" data-action="fc-reset">Reset flashcard markings</button></div>';
+  }
+  function wireCards() {
+    var select = document.getElementById('fc-category');
+    if (select) select.addEventListener('change', function () {
+      fc.category = select.value; fc.index = 0; fc.flipped = false; render();
+    });
+    var card = document.getElementById('flashcard');
+    if (!card) return;
+    var startX = null;
+    card.addEventListener('pointerdown', function (e) { startX = e.clientX; });
+    card.addEventListener('pointerup', function (e) {
+      if (startX == null) return;
+      var dx = e.clientX - startX;
+      startX = null;
+      if (Math.abs(dx) > 64 && !e.target.closest('.term')) {
+        card.dataset.swiped = '1';
+        fcMove(dx < 0 ? 1 : -1);
+      }
+    });
+  }
+
+  /* ================= reference screen ================= */
+  function renderReference() {
+    var html = '<p class="eyebrow">Study reference</p><h1>The ward chart.</h1>' +
+      '<p class="notice"><strong>Study ranges, not clinical orders.</strong> These are common adult study ranges for learning. Real ranges vary by laboratory, age, pregnancy, and the patient in front of you, so always follow your laboratory, employer, and clinician instructions in real care.</p>' +
+      '<p class="muted">Dotted words are tappable definitions, here and everywhere else on this site.</p>';
+    if (!DATA.reference.length) html += '<p class="muted">No reference sections in the data yet.</p>';
+    DATA.reference.forEach(function (section, i) {
+      html += '<section class="section reference-section" style="--card-accent:' + ACCENTS[i % ACCENTS.length] +
+        '"><h2>' + terms(section.title) + '</h2><div class="card">';
+      section.groups.forEach(function (g) {
+        if (g.title) html += '<h3 class="reference-group">' + terms(g.title) + '</h3>';
+        html += '<ul class="reference-items">' + g.items.map(function (item) {
+          return '<li>' + rich(item) + '</li>';
+        }).join('') + '</ul>';
+      });
+      html += '</div></section>';
+    });
+    if (DATA.glossary.length) {
+      html += '<section class="section"><h2>Glossary</h2><div class="card"><dl class="glossary">' +
+        DATA.glossary.map(function (g) {
+          return '<div><dt>' + esc(g.term) + '</dt><dd>' + terms(g.def) + '</dd></div>';
+        }).join('') + '</dl></div></section>';
+    }
+    if (DATA.sources.length) {
+      html += '<section class="section"><h2>Sources</h2><div class="card"><ul class="reference-items">' +
+        DATA.sources.map(function (s) {
+          return '<li><a href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer">' + esc(s.label) + '</a></li>';
+        }).join('') + '</ul></div></section>';
+    }
+    return html;
+  }
+
+  var PREVIEW_BOX = { head: '66 0 188 190', top: '48 64 224 220', coat: '42 64 236 280',
+                      accessory: '38 70 244 260', bottom: '56 204 208 276', shoes: '36 356 248 124',
+                      bag: '36 70 262 300' };
+  function itemPreview(item) {
+    if (item.slot === 'theme')
+      return '<div class="theme-preview" style="--p1:' + item.c1 + ';--p2:' + item.c2 + '" aria-hidden="true">' +
+             '<span></span><span></span><span></span></div>';
+    var equipped = Object.assign({}, save.equipped);
+    equipped[item.slot] = item.id;
+    return characterSVG(equipped, { uid: 'p' + item.id.replace(/-/g, ''), viewBox: PREVIEW_BOX[item.slot],
+                                     label: 'Preview of ' + item.name + ' on your nurse' });
+  }
+  function renderShop() {
+    var html = '<section class="shop-top"><div class="shop-art">' + characterSVG(save.equipped, { uid: 'shop' }) + '</div>' +
+      '<div><p class="eyebrow">Shop</p><h1>Dress your nurse for the night shift.</h1>' +
+      '<p class="muted">' + SHOP_ITEMS.length + ' cosmetics and ' + POWER_UPS.length +
+      ' power-ups, every one at a fixed coin price. No real money, no random boxes. A correct answer pays 5 coins, finishing a round pays more, and spendable experience points exchange at 5 for 1 coin. Your level runs on lifetime points, so spending never lowers it.</p>' +
+      '<p><strong>' + save.coins + ' coins</strong> · ' + save.spendableXP + ' spendable experience points</p>' +
+      '<div class="button-row"><button type="button" class="btn btn-ghost" data-action="exchange" data-amount="50">Exchange 50 experience points for 10 coins</button>' +
+      '<button type="button" class="btn btn-ghost" data-action="exchange" data-amount="all">Exchange all</button></div></div></section>';
+    html += '<div class="slot-tabs" role="tablist" aria-label="Shop sections">';
+    ['powerups'].concat(Object.keys(SLOT_LABELS)).forEach(function (slot) {
+      html += '<button type="button" role="tab" aria-selected="' + (shopSlot === slot) +
+        '" class="slot-tab' + (shopSlot === slot ? ' active' : '') + '\" data-action=\"slot\" data-slot=\"' + slot + '\">' +
+        esc(slot === 'powerups' ? 'Power-ups' : SLOT_LABELS[slot]) + '</button>';
+    });
+    html += '</div>';
+    if (shopSlot === 'powerups') {
+      html += '<div class="shop-grid">';
+      POWER_UPS.forEach(function (u) {
+        html += '<article class="shop-card"><div class="power-big" aria-hidden="true">' + esc(u.icon) + '</div>' +
+          '<p class="rarity">You have ' + save.powerUps[u.id] + '</p><h3>' + esc(u.name) + '</h3>' +
+          '<p class="small muted">' + esc(u.desc) + '</p><p class="small muted"><strong>Earn it:</strong> ' + esc(u.earned) + '</p>' +
+          '<button type="button" class="btn ' + (save.coins >= u.price ? 'btn-primary' : 'btn-ghost') +
+          '" data-action="buy-power" data-id="' + u.id + '"' + (save.coins >= u.price ? '' : ' disabled') + '>' +
+          (save.coins >= u.price ? 'Buy for ' + u.price + ' coins' : u.price + ' coins · need ' + (u.price - save.coins) + ' more') +
+          '</button></article>';
+      });
+      return html + '</div>';
+    }
+    html += '<div class="shop-grid">';
+    SHOP_ITEMS.filter(function (i) { return i.slot === shopSlot; }).forEach(function (item) {
+      var owned = save.ownedItems.indexOf(item.id) >= 0;
+      var on = save.equipped[item.slot] === item.id;
+      html += '<article class="shop-card rarity-' + item.rarity.toLowerCase() + '">' +
+        '<div class="shop-preview">' + itemPreview(item) + '</div>' +
+        '<p class="rarity">' + esc(item.rarity) + (item.price ? ' · ' + item.price + ' coins' : ' · Free') + '</p>' +
+        '<h3>' + esc(item.name) + '</h3>';
+      if (owned)
+        html += '<button type="button" class="btn ' + (on ? 'btn-ghost' : 'btn-primary') +
+          '" data-action="equip" data-id="' + item.id + '">' + (on ? 'Wearing it now' : 'Wear it') + '</button>';
+      else
+        html += '<button type="button" class="btn ' + (save.coins >= item.price ? 'btn-primary' : 'btn-ghost') +
+          '" data-action="buy" data-id="' + item.id + '"' + (save.coins >= item.price ? '' : ' disabled') + '>' +
+          (save.coins >= item.price ? 'Buy for ' + item.price + ' coins' : 'Need ' + (item.price - save.coins) + ' more coins') + '</button>';
+      html += '</article>';
+    });
+    return html + '</div>';
+  }
+
+  function renderProfile() {
+    var li = levelInfo(save.lifetimeXP);
+    var cards = cardStats(DATA.flashcards, save.cardMarks);
+    var html = '<p class="eyebrow">Progress</p><h1>Your shift record</h1>' +
+      '<div class="stats-grid">' +
+      [['Level', li.level], ['Lifetime experience points', save.lifetimeXP],
+       ['Spendable experience points', save.spendableXP], ['Coins', save.coins],
+       ['Answered', save.totalAnswered],
+       ['Correct', save.totalAnswered ? Math.round(save.totalCorrect / save.totalAnswered * 100) + ' percent' : '0 percent'],
+       ['Current streak', save.streak], ['Best streak', save.bestStreak],
+       ['Day streak', effectiveDailyStreak(save)],
+       ['Missed waiting', poolForMode(DATA, 'missed', null, save.missed).length],
+       ['Flashcards known', cards.known + ' of ' + cards.total],
+       ['Still learning', cards.learning]
+      ].map(function (r) {
+        return '<div class="stat-card"><span>' + esc(r[0]) + '</span><strong>' + esc(r[1]) + '</strong></div>';
+      }).join('') + '</div>';
+    html += '<section class="section"><h2>Category accuracy</h2><div class="card">';
+    DATA.categories.forEach(function (c) {
+      var qs = poolForMode(DATA, 'category', c.id, save.missed, 'all');
+      if (!qs.length) return;
+      var right = 0, wrong = 0;
+      qs.forEach(function (q) {
+        var p = save.perQuestion[q.id] || {}; right += p.right || 0; wrong += p.wrong || 0;
+      });
+      var total = right + wrong;
+      html += '<div class="accuracy-row"><div><strong>' + esc(c.title) + '</strong></div><span>' +
+        (total ? Math.round(right / total * 100) + ' percent of ' + total + ' answers' : 'Not started') + '</span>' +
+        '<span class="bar small-bar"><span style="width:' + (total ? Math.round(right / total * 100) : 0) + '%"></span></span></div>';
+    });
+    html += '</div></section><section class="section"><h2>Recent rounds</h2><div class="card">' +
+      (save.history.length ? '<ul class="history">' + save.history.slice(0, 15).map(function (h) {
+        return '<li><strong>' + esc(h.mode) + '</strong><span>' + h.score + ' of ' + h.total + ' · +' + h.xp +
+          ' experience points · +' + h.coins + ' coins · ' + esc(h.date) + '</span></li>';
+      }).join('') + '</ul>' : '<p class="muted">No rounds finished yet. A Quick 10 is a good first shift.</p>') +
+      '</div></section>';
+    html += '<section class="section"><h2>Settings and backup</h2><div class="card">' +
+      '<label class="check-row"><input type="checkbox" id="reduced-motion"' + (save.reducedMotion ? ' checked' : '') +
+      '> Reduce motion and celebration effects</label>' +
+      '<p class="muted">Progress, flashcard markings included, saves in this browser on this device only. Copy a backup code before clearing site data or moving devices, then paste it here to restore.</p>' +
+      '<label for="backup-out"><strong>Your backup code</strong></label>' +
+      '<textarea id="backup-out" readonly rows="4">' + esc(encodeBackup(save)) + '</textarea>' +
+      '<div class="button-row"><button type="button" class="btn btn-ghost" data-action="copy-backup">Copy backup code</button></div>' +
+      '<label for="backup-in"><strong>Restore a backup code</strong></label>' +
+      '<textarea id="backup-in" rows="4" placeholder="Paste a backup code from this quiz"></textarea>' +
+      '<div class="button-row"><button type="button" class="btn btn-primary" data-action="import-backup">Restore backup</button>' +
+      '<button type="button" class="btn btn-danger" data-action="reset">Erase progress on this device</button></div>' +
+      '</div></section>';
+    return html;
+  }
+
+  function celebrate() {
+    if (reducedMotion()) return;
+    var fx = ITEM_BY_ID[save.equipped.effect] || ITEM_BY_ID[DEFAULT_EQUIPPED.effect];
+    var layer = document.createElement('div');
+    layer.className = 'celebration'; layer.setAttribute('aria-hidden', 'true');
+    for (var i = 0; i < 34; i++) {
+      var p = document.createElement('span');
+      p.className = 'particle fx-' + fx.art;
+      p.style.background = i % 2 ? fx.c2 : fx.c1;
+      p.style.left = (8 + Math.random() * 84) + 'vw';
+      p.style.animationDelay = (Math.random() * .18) + 's';
+      p.style.setProperty('--drift', (Math.random() * 140 - 70) + 'px');
+      p.style.setProperty('--spin', (Math.random() * 540 - 270) + 'deg');
+      layer.appendChild(p);
+    }
+    document.body.appendChild(layer);
+    setTimeout(function () { layer.remove(); }, 1600);
+  }
+
+  function render() {
+    applyTheme();
+    app.innerHTML = screen === 'shop' ? renderShop()
+      : screen === 'profile' ? renderProfile()
+      : screen === 'cards' && DATA.flashcards.length ? renderCards()
+      : screen === 'reference' ? renderReference()
+      : screen === 'quiz' && quiz ? renderQuiz()
+      : screen === 'results' ? renderResults() : renderHome();
+    renderHeader();
+    wireCards();
+    var rm = document.getElementById('reduced-motion');
+    if (rm) rm.addEventListener('change', function () {
+      save.reducedMotion = rm.checked; persist(); applyTheme();
+      toast(rm.checked ? 'Motion reduced.' : 'Motion back on.');
+    });
+  }
+  function go(next) { screen = next; render(); root.scrollTo(0, 0); }
+
+  var lastTermFocus = null;
+  function openTerm(key, trigger) {
+    var g = TERM_INDEX[key];
+    if (!g) return;
+    lastTermFocus = trigger || null;
+    document.getElementById('term-title').textContent = g.term;
+    var full = document.getElementById('term-full');
+    full.textContent = g.full || ''; full.hidden = !g.full;
+    document.getElementById('term-def').textContent = g.def;
+    document.getElementById('term-example').textContent = g.example || '';
+    document.getElementById('term-example-wrap').hidden = !g.example;
+    document.getElementById('term-panel').hidden = false;
+    document.getElementById('term-scrim').hidden = false;
+    document.getElementById('term-close').focus();
+  }
+  function closeTerm() {
+    document.getElementById('term-panel').hidden = true;
+    document.getElementById('term-scrim').hidden = true;
+    if (lastTermFocus && document.contains(lastTermFocus)) lastTermFocus.focus();
+    lastTermFocus = null;
+  }
+  function fcMark(mark) {
+    var deck = fcDeck();
+    if (!deck.length) return;
+    var card = deck[fc.index];
+    var result = markCard(save, card.id, mark);
+    persist();
+    var after = fcDeck();
+    /* If the card left the deck (Still learning only, marked known),
+       this index already points at the next card. Otherwise advance,
+       stopping at the end rather than wrapping silently. */
+    if (after.length && after[fc.index] && after[fc.index].id === card.id && fc.index < after.length - 1)
+      fc.index++;
+    fc.flipped = false;
+    render();
+    if (result.xp) toast('Know it. +' + result.xp + ' experience points, first time for this card.');
+  }
+
+  document.addEventListener('click', function (e) {
+    if (e.target.id === 'term-scrim') { closeTerm(); return; }
+    var el = e.target.closest('[data-action]');
+    if (!el) {
+      /* Panel taps: a choice answers, a flashcard flips. Definition
+         buttons carry data-action, so they never reach this branch and
+         can never answer or flip by accident. */
+      var panel = e.target.closest('[data-choice]');
+      if (panel && screen === 'quiz') { answerChoice(Number(panel.dataset.choice)); return; }
+      var card = e.target.closest('#flashcard');
+      if (card && screen === 'cards') {
+        if (card.dataset.swiped) { delete card.dataset.swiped; return; }
+        fc.flipped = !fc.flipped; render();
+        var again = document.getElementById('flashcard');
+        if (again) again.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (el.disabled) return;
+    var action = el.dataset.action, id = el.dataset.id, result;
+    if (action === 'nav') go(el.dataset.screen);
+    else if (action === 'start') startQuiz(el.dataset.mode, el.dataset.category);
+    else if (action === 'again' && lastRound) startQuiz(lastRound.mode, lastRound.categoryId);
+    else if (action === 'quit') { quiz = null; go('home'); }
+    else if (action === 'answer') answerChoice(Number(el.dataset.index));
+    else if (action === 'next') nextQuestion();
+    else if (action === 'term') openTerm(el.dataset.term, el);
+    else if (action === 'close-term') closeTerm();
+    else if (action === 'level-filter') { levelFilter = el.dataset.level; render(); }
+    else if (action === 'fc-level') { fc.level = el.dataset.level; fc.index = 0; fc.flipped = false; render(); }
+    else if (action === 'fc-learning') { fc.onlyLearning = !fc.onlyLearning; fc.index = 0; fc.flipped = false; render(); }
+    else if (action === 'fc-shuffle') {
+      fc.shuffled = true;
+      fc.order = shuffle(DATA.flashcards.map(function (c) { return c.id; }));
+      fc.index = 0; fc.flipped = false; render();
+    }
+    else if (action === 'fc-unshuffle') { fc.shuffled = false; fc.order = null; fc.index = 0; fc.flipped = false; render(); }
+    else if (action === 'fc-prev') fcMove(-1);
+    else if (action === 'fc-next') fcMove(1);
+    else if (action === 'fc-mark') fcMark(el.dataset.mark);
+    else if (action === 'fc-reset') {
+      if (!root.confirm('Reset every flashcard marking? Quiz progress, coins, and levels stay. Cards already rewarded will not pay experience points again.')) return;
+      save.cardMarks = {}; fc.index = 0; fc.flipped = false; persist(); render();
+      toast('Flashcard markings reset.');
+    }
+    else if (action === 'slot') { shopSlot = el.dataset.slot; render(); }
+    else if (action === 'power') {
+      if (id === 'hint' || id === 'fifty-fifty') {
+        var entry = current();
+        result = useElimination(save, id, entry.order.length, correctDisplay(entry),
+                                quiz.removed.concat(quiz.crossed));
+        if (result.ok) { quiz.removed = quiz.removed.concat(result.removed); quiz.eliminationUsed = true; }
+        else toast('That helper cannot be used here.');
+      } else {
+        result = activatePowerUp(save, id);
+        if (!result.ok)
+          toast(result.reason === 'multiplier'
+            ? 'One experience point multiplier at a time. Finish the one already ready first.'
+            : 'That power-up is not available right now.');
+        else toast(POWER_UP_BY_ID[id].name + ' is ready.');
+      }
+      persist(); render();
+    }
+    else if (action === 'buy') {
+      result = buyItem(save, id);
+      toast(result.ok ? result.item.name + ' bought and worn.' : 'Not enough coins yet.');
+      persist(); render();
+    }
+    else if (action === 'equip') { toggleEquip(save, id); persist(); render(); }
+    else if (action === 'buy-power') {
+      result = buyPowerUp(save, id);
+      toast(result.ok ? result.item.name + ' added. You have ' + result.count + '.' : 'Not enough coins yet.');
+      persist(); render();
+    }
+    else if (action === 'exchange') {
+      result = exchangeXP(save, el.dataset.amount === 'all' ? 'all' : Number(el.dataset.amount));
+      toast(result.ok ? 'Exchanged ' + result.xp + ' experience points for ' + result.coins + ' coins.'
+                      : 'Not enough spendable experience points for that exchange.');
+      persist(); render();
+    }
+    else if (action === 'copy-backup') {
+      var box = document.getElementById('backup-out');
+      box.select();
+      if (navigator.clipboard) navigator.clipboard.writeText(box.value).then(
+        function () { toast('Backup code copied.'); }, function () { toast('Code selected. Copy it now.'); });
+      else toast('Code selected. Copy it now.');
+    }
+    else if (action === 'import-backup') {
+      var restored = decodeBackup(document.getElementById('backup-in').value);
+      if (!restored) { toast('That is not a backup code from this quiz. Nothing changed.'); return; }
+      save = restored; quiz = null; persist(); go('profile'); toast('Backup restored.');
+    }
+    else if (action === 'reset') {
+      if (!root.confirm('Erase all progress for this quiz on this device? A backup code can restore it later.')) return;
+      save = defaultSave(); quiz = null; lastRound = null; persist(); go('home');
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { closeTerm(); return; }
+    if (screen !== 'cards') return;
+    var tag = (e.target && e.target.tagName) || '';
+    if (tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'INPUT') return;
+    if (e.key === 'ArrowRight') { e.preventDefault(); fcMove(1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); fcMove(-1); }
+    else if ((e.key === ' ' || e.key === 'Enter') && e.target.id === 'flashcard') {
+      e.preventDefault(); fc.flipped = !fc.flipped; render();
+      var card = document.getElementById('flashcard');
+      if (card) card.focus({ preventScroll: true });
+    }
+    else if ((e.key === 'k' || e.key === 'K') && tag !== 'BUTTON') fcMark('known');
+    else if ((e.key === 'l' || e.key === 'L') && tag !== 'BUTTON') fcMark('learning');
+  });
+
+  render();
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol))
+    navigator.serviceWorker.register('sw.js').catch(function () { /* offline copy is a bonus */ });
+})(typeof window !== 'undefined' ? window : globalThis);
