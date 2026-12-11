@@ -48,7 +48,8 @@ window.QUIZ_DATA = { version: 1,
 Then run `node test-engine.js`. The tests check the schema, not counts,
 so they should pass unchanged on the real file. No service worker
 version bump is needed for data (network-first,
-`healthcare-core-quiz-v1`); bump it only if the precache list changes.
+`healthcare-core-quiz-v2` since the diagrams joined the precache);
+bump it only if the precache list changes.
 If `flashcards` is absent or empty, the Cards tab and card mode hide
 themselves.
 
@@ -110,6 +111,36 @@ overlap. A stem term whose definition helps by pure reasoning, with no
 shared words or numbers, stays tappable. That is treated as studying,
 not leaking.
 
+## Diagrams
+
+`visuals.js` holds 19 original diagrams (vitals, blood pressure, body
+mass index, systems, heart flow, alveoli, organs, kidney, pH scale,
+electrolytes, labs, fluids, infection, conversions, shock, acid-base,
+word parts, positions, red flags), each with a blank version containing
+zero text and a labelled version. `visual-map.js` assigns them by stable
+id, in its own file so `data.js` content and ids never change for a
+picture: 149 of 155 questions and 152 of 160 flashcards. Left as text
+on purpose: subjective pain, two patient identifiers, negative
+feedback, and a few terms no diagram honestly teaches
+(contraindication, acute/chronic, benign/malignant, ambulate, nothing
+by mouth, sedative). New content gets a line in the map when a picture
+helps; unmapped items render text only, and a missing visuals file
+renders nothing rather than breaking the quiz.
+
+Leak rule: before answering and on a flashcard front, only the blank
+diagram renders, with a generic "labels hidden" caption and the blank
+alt text, never the title or caption. The labelled version, with
+tappable definitions in its title and caption, appears only on a
+recorded final answer, on a card back, and in the reference gallery.
+Second Chance never sets `quiz.answered`, so a caught first attempt
+re-renders the same blank diagram. A blank shape can still leak, so
+decoding items whose organ is the answer (nephr-itis, bronchodilator)
+show generic word parts first and the organ only after answering; poor
+perfusion starts as a generic red flag, not the shock diagram. Only the
+showing flashcard face carries a diagram, so the labelled drawing is
+never in the page before the flip. Tapping a card picture flips it like
+anywhere else on the card; definition taps in the caption do not.
+
 ## Flashcards
 
 Cards tab: tap or space to flip (no flip animation under reduced
@@ -157,4 +188,7 @@ and offline after the first visit.
 `node test-engine.js`: schema, growth with new and orphan categories,
 economy numbers, power-ups, save migration and unknown ids, backup
 round trip including card markings, flashcard filtering and anti-farm
-reward, the definition leak guard, and every shop item drawing.
+reward, the definition leak guard, every shop item drawing, and the
+diagrams: all 19 present, blank versions with zero text, labelled
+versions with text, every mapped id and diagram valid, coverage
+minimums, and the pre/post reveal rule.

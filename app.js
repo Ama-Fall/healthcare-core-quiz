@@ -780,6 +780,16 @@
     }).join('');
   }
 
+  /* Diagram assignment (visual-map.js). "revealed" must mean the answer
+     is truly on screen: quiz.answered, which Second Chance never sets
+     (a caught first attempt only crosses the choice out), or a flipped
+     flashcard. Anything else gets the blank "pre" diagram. */
+  function visualFor(map, id, revealed) {
+    var a = map && map[id];
+    if (!a) return null;
+    return { diagram: revealed ? a.post : a.pre, labeled: !!revealed };
+  }
+
   /* ================= character art =================
      One tall, human-proportioned nurse drawn as layered vector art:
      background, answer-effect aura, bag, scrubs trousers with drawstring
@@ -1100,7 +1110,7 @@
     wrongReasonFor: wrongReasonFor, buildTermIndex: buildTermIndex, termMatcher: termMatcher,
     linkTerms: linkTerms, richText: richText, questionLeakGuard: questionLeakGuard,
     flashcardFrontGuard: flashcardFrontGuard, definitionLeaks: definitionLeaks,
-    escapeHtml: escapeHtml, characterSVG: characterSVG,
+    escapeHtml: escapeHtml, characterSVG: characterSVG, visualFor: visualFor,
     effectiveDailyStreak: effectiveDailyStreak, shuffle: shuffle
   };
   root.QuizCore = CORE;
@@ -1109,6 +1119,8 @@
 
   /* ================= browser screen ================= */
   var DATA = normalizeData(root.QUIZ_DATA);
+  var VISUALS = root.QUIZ_VISUALS || { diagrams: {} };
+  var VISUAL_MAP = root.QUIZ_VISUAL_MAP || { questions: {}, flashcards: {} };
   var TERM_INDEX = buildTermIndex(DATA.glossary);
   var MATCHER = termMatcher(TERM_INDEX);
   var app = document.getElementById('app');
@@ -1128,6 +1140,31 @@
   function terms(text, suppressed) { return linkTerms(text, TERM_INDEX, MATCHER, suppressed); }
   function rich(text) { return richText(text, TERM_INDEX, MATCHER); }
   function esc(text) { return escapeHtml(text); }
+
+  /* Original diagrams (visuals.js), assigned in visual-map.js. Leak
+     rule, same spirit as the definition guard: before answering and on
+     a flashcard front only the blank version is rendered (zero text in
+     the drawing, a generic caption, and the diagram's blankAlt, never
+     its title or caption). The labelled version, with tappable
+     definitions in its title and caption, appears only once the answer
+     is revealed, on a card back, and in the reference gallery. A
+     missing visuals.js or mapping simply renders nothing, so the quiz
+     never depends on a picture to work. */
+  function visualFigure(diagramId, labeled, note) {
+    var d = VISUALS.diagrams && VISUALS.diagrams[diagramId];
+    if (!d || typeof d.svg !== 'function') return '';
+    return '<figure class="quiz-visual' + (labeled ? ' labelled' : ' blank') + '">' +
+      '<div class="quiz-visual-art" role="img" aria-label="' +
+      esc(labeled ? d.alt : d.blankAlt) + '">' + d.svg(!!labeled) + '</div>' +
+      '<figcaption>' + (labeled
+        ? '<strong>' + terms(String(d.title || '').replace(/\.$/, '')) + '.</strong> ' + terms(d.caption)
+        : esc(note || 'Diagram with its labels hidden. The labelled version appears after you answer.')) +
+      '</figcaption></figure>';
+  }
+  function assignedVisual(map, id, revealed, note) {
+    var v = visualFor(map, id, revealed);
+    return v ? visualFigure(v.diagram, v.labeled, note) : '';
+  }
   function categoryById(id) { return DATA.categories.filter(function (c) { return c.id === id; })[0]; }
   function levelLabel(l) { return l.charAt(0).toUpperCase() + l.slice(1); }
   function reducedMotion() {
@@ -1319,7 +1356,11 @@
       '<div class="bar quiz-bar"><span style="width:' + Math.round(quiz.index / quiz.items.length * 100) + '%"></span></div>' +
       '<article class="card question-card"><p class="eyebrow">' + esc(kicker) + '</p>' +
       '<h2 class="question">' +
-      (quiz.answered ? terms(item.q) : terms(item.q, entry.guard.suppressedStemIds)) + '</h2>';
+      (quiz.answered ? terms(item.q) : terms(item.q, entry.guard.suppressedStemIds)) + '</h2>' +
+      /* quiz.answered is set only on a recorded final answer. Second
+         Chance returns before setting it, so a caught first attempt
+         re-renders this same blank diagram and reveals no labels. */
+      assignedVisual(VISUAL_MAP.questions, item.id, quiz.answered);
     if (quiz.message) html += '<p class="notice" aria-live="polite">' + esc(quiz.message) + '</p>';
     html += '<div class="choices">';
     entry.order.forEach(function (orig, display) {
@@ -1469,21 +1510,32 @@
     }
     var card = deck[fc.index];
     var category = categoryById(card.category);
+    /* Both faces sit in the page for the flip, so only the face now
+       showing gets a diagram: blank on the front, labelled on the back,
+       and the labelled drawing is never in the page before the flip.
+       Tapping the picture flips like tapping anywhere else on the card;
+       definition buttons in the caption carry data-action, so they open
+       the definition without flipping, exactly as in the card text. */
+    var cardVisual = assignedVisual(VISUAL_MAP.flashcards, card.id, fc.flipped,
+      'Diagram with its labels hidden. Flip the card for the labelled version.');
     var mark = save.cardMarks[card.id];
     html += '<p class="fc-position">Card ' + (fc.index + 1) + ' of ' + deck.length +
       (mark ? ' · <span class="fc-mark fc-mark-' + mark + '">' + (mark === 'known' ? 'Know it' : 'Still learning') + '</span>' : '') + '</p>' +
       '<div class="bar fc-bar"><span style="width:' + Math.round((fc.index + 1) / deck.length * 100) + '%"></span></div>' +
-      '<div class="flashcard' + (fc.flipped ? ' flipped' : '') + '" id="flashcard" tabindex="0" role="button" ' +
+      '<div class="flashcard' + (fc.flipped ? ' flipped' : '') + (cardVisual ? ' has-visual' : '') +
+      '" id="flashcard" tabindex="0" role="button" ' +
       'aria-label="' + (fc.flipped ? 'Card back. Activate to see the front.' : 'Card front. Activate to flip and see the answer.') + '">' +
       '<div class="flashcard-inner">' +
       '<div class="flashcard-face flashcard-front" ' + (fc.flipped ? 'aria-hidden="true" inert' : '') + '>' +
         '<p class="fc-kicker">' + esc((category ? category.title : card.category) + ' · ' + levelLabel(card.level) +
           (card.tag ? ' · ' + card.tag : '')) + '</p>' +
         '<p class="fc-front-text">' + terms(card.front, flashcardFrontGuard(card, TERM_INDEX, MATCHER)) + '</p>' +
+        (fc.flipped ? '' : cardVisual) +
         '<p class="fc-hint">Tap to flip</p></div>' +
       '<div class="flashcard-face flashcard-back" ' + (fc.flipped ? '' : 'aria-hidden="true" inert') + '>' +
         '<p class="fc-kicker">Answer' + (card.tag ? ' · ' + esc(card.tag) : '') + '</p>' +
         '<p class="fc-back-text">' + terms(card.back) + '</p>' +
+        (fc.flipped ? cardVisual : '') +
         '<p class="fc-hint">Tap to flip back</p></div>' +
       '</div></div>' +
       '<div class="fc-actions">' +
@@ -1522,6 +1574,17 @@
     var html = '<p class="eyebrow">Study reference</p><h1>The ward chart.</h1>' +
       '<p class="notice"><strong>Study ranges, not clinical orders.</strong> These are common adult study ranges for learning. Real ranges vary by laboratory, age, pregnancy, and the patient in front of you, so always follow your laboratory, employer, and clinician instructions in real care.</p>' +
       '<p class="muted">Dotted words are tappable definitions, here and everywhere else on this site.</p>';
+    var diagramIds = Object.keys(VISUALS.diagrams || {});
+    if (diagramIds.length) {
+      html += '<section class="section diagram-section"><h2>Diagrams</h2>' +
+        '<p class="muted">' + diagramIds.length + ' original diagrams, all labelled here. ' +
+        'In a quiz and on a flashcard front the same pictures appear with their labels ' +
+        'hidden, and the labelled version waits until you have answered or flipped. ' +
+        'Dotted words in the captions are tappable definitions.</p>' +
+        '<div class="diagram-grid">' +
+        diagramIds.map(function (id) { return visualFigure(id, true); }).join('') +
+        '</div></section>';
+    }
     if (!DATA.reference.length) html += '<p class="muted">No reference sections in the data yet.</p>';
     DATA.reference.forEach(function (section, i) {
       html += '<section class="section reference-section" style="--card-accent:' + ACCENTS[i % ACCENTS.length] +

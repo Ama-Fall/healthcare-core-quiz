@@ -175,6 +175,69 @@ const idx = C.buildTermIndex(glossary), m = C.termMatcher(idx);
   }), 'every shop item draws without crashing');
 }
 
+/* ---- diagrams: blank before answering, labelled after ---- */
+{
+  const visualsPath = path.join(__dirname, 'visuals.js');
+  ok(fs.existsSync(visualsPath), 'visuals.js present (diagrams are required, not optional)');
+  if (fs.existsSync(visualsPath)) {
+    eval(fs.readFileSync(visualsPath, 'utf8'));
+    eval(fs.readFileSync(path.join(__dirname, 'visual-map.js'), 'utf8'));
+    const diagrams = (global.window.QUIZ_VISUALS || {}).diagrams || {};
+    const map = global.window.QUIZ_VISUAL_MAP || { questions: {}, flashcards: {} };
+    const EXPECTED = ['vitals','bp','bmi','systems','heartflow','alveoli','organs','kidney',
+      'phscale','electrolytes','labs','fluids','infection','conversions','shock','acidbase',
+      'wordparts','positions','redflags'];
+    eq(Object.keys(diagrams).sort().join(), EXPECTED.slice().sort().join(),
+       'exactly the 19 promised diagrams');
+    EXPECTED.forEach(id => {
+      const d = diagrams[id] || {};
+      const blank = typeof d.svg === 'function' ? d.svg(false) : '';
+      const labelled = typeof d.svg === 'function' ? d.svg(true) : '';
+      ok(d.title && d.alt && d.blankAlt && d.caption, id + ': title, alt, blankAlt, caption');
+      ok(!/<text[\s>]/.test(blank), id + ': blank version has zero text (no label leak)');
+      ok(/<text[\s>]/.test(labelled), id + ': labelled version has text');
+      ok(/viewBox=["']0 0 520 360["']/.test(blank) && /viewBox=["']0 0 520 360["']/.test(labelled),
+         id + ': both versions 520 by 360');
+    });
+    [['questions', data.questions, 145], ['flashcards', data.flashcards, 148]].forEach(([kind, items, floor]) => {
+      const ids = new Set(items.map(x => x.id));
+      const mapped = Object.keys(map[kind]);
+      ok(mapped.every(id => ids.has(id)), kind + ': every mapped id exists in data.js');
+      ok(mapped.every(id => diagrams[map[kind][id].pre] && diagrams[map[kind][id].post]),
+         kind + ': every mapped diagram id is valid');
+      ok(mapped.length >= floor, kind + ' coverage at least ' + floor + ' (got ' + mapped.length +
+         ' of ' + items.length + ')');
+    });
+    ok(EXPECTED.every(id => [...Object.values(map.questions), ...Object.values(map.flashcards)]
+         .some(a => a.post === id)), 'every diagram is used somewhere');
+    /* Reveal rule: only a truly revealed answer gets the labelled post
+       diagram. In the quiz that flag is quiz.answered, which Second
+       Chance returns before setting, so a caught first attempt stays
+       blank; on cards it is the flip. */
+    const pre = C.visualFor(map.questions, 'terminology-03', false);
+    const post = C.visualFor(map.questions, 'terminology-03', true);
+    ok(pre.diagram === 'wordparts' && pre.labeled === false,
+       'nephr-itis before answering: generic blank word parts, no kidney shape leak');
+    ok(post.diagram === 'kidney' && post.labeled === true, 'nephr-itis after answering: labelled kidney');
+    eq(C.visualFor(map.questions, 'vitals-13', true), null, 'subjective pain stays text only');
+    eq(C.visualFor(null, 'vitals-01', true), null, 'missing map renders nothing, never crashes');
+    const appSrc = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
+    ok(appSrc.includes('assignedVisual(VISUAL_MAP.questions, item.id, quiz.answered)'),
+       'quiz diagram keyed to quiz.answered only (Second Chance stays blank)');
+    ok(appSrc.indexOf('save.activeEffects.secondChance = false') <
+       appSrc.indexOf('quiz.answered = true'),
+       'Second Chance settles before any answer is recorded');
+    const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    ok(html.indexOf('data.js') < html.indexOf('visuals.js') &&
+       html.indexOf('visuals.js') < html.indexOf('visual-map.js') &&
+       html.indexOf('visual-map.js') < html.indexOf('app.js'),
+       'script order data, visuals, visual-map, app');
+    const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
+    ok(sw.includes("'visuals.js'") && sw.includes("'visual-map.js'") &&
+       !sw.includes('healthcare-core-quiz-v1'), 'service worker precaches diagrams, cache bumped');
+  }
+}
+
 console.log(passed + ' passed, ' + failed + ' failed · ' + C.SHOP_ITEMS.length +
   ' cosmetics · ' + C.POWER_UPS.length + ' power-ups · ' + data.questions.length +
   ' questions · ' + data.flashcards.length + ' flashcards');

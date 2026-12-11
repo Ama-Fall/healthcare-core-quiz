@@ -324,3 +324,30 @@ body.reduced-motion .celebration{display:none}
   .flashcard-inner{transition:none}
 }
 body.reduced-motion .flashcard-inner{transition:none}
+
+/* diagrams: blank before answering, labelled after; reference gallery */
+.quiz-visual{margin:16px auto 4px;width:100%;max-width:560px;text-align:left}
+.quiz-visual-art{border-radius:18px;overflow:hidden;line-height:0;background:#1c0f26;
+  border:1.5px solid rgba(255,158,181,.42);box-shadow:var(--shadow)}
+.quiz-visual.labelled .quiz-visual-art{border-color:rgba(159,232,201,.55)}
+.quiz-visual-art svg{width:100%;height:auto;display:block}
+.quiz-visual figcaption{margin-top:9px;color:var(--muted);font-size:.9rem;line-height:1.5}
+.quiz-visual figcaption strong{color:var(--accent)}
+.quiz-visual.labelled figcaption strong{color:var(--mint)}
+.question-card .quiz-visual{margin-bottom:2px}
+/* A card face is a fixed-height clipboard, so a picture card grows
+   instead of scrolling its diagram out of sight; overflow on the face
+   stays only as a safety net for the longest backs. */
+.flashcard.has-visual .flashcard-inner{min-height:660px}
+.flashcard.has-visual .flashcard-face{justify-content:flex-start;padding:36px 20px 22px;gap:12px}
+.flashcard .quiz-visual{margin:0;max-width:520px}
+.flashcard .quiz-visual figcaption{font-size:.86rem}
+.diagram-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+.diagram-grid .quiz-visual{margin:0;max-width:none;background:var(--card-grad);
+  border:1px solid rgba(197,163,220,.28);border-radius:20px;padding:13px;box-shadow:var(--shadow)}
+@media (max-width:720px){
+  .quiz-visual{max-width:100%}
+  .diagram-grid{grid-template-columns:1fr}
+  .flashcard.has-visual .flashcard-inner{min-height:620px}
+  .flashcard.has-visual .flashcard-face{padding:34px 14px 18px}
+}
