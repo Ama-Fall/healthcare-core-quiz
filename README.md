@@ -48,7 +48,7 @@ window.QUIZ_DATA = { version: 1,
 Then run `node test-engine.js`. The tests check the schema, not counts,
 so they should pass unchanged on the real file. No service worker
 version bump is needed for data (network-first,
-`healthcare-core-quiz-v3` since character customization);
+`healthcare-core-quiz-v4` since the character sliders);
 bump it only if the precache list changes.
 If `flashcards` is absent or empty, the Cards tab and card mode hide
 themselves.
@@ -180,29 +180,60 @@ The shop's first tab, apart from the coin cosmetics: 8 skin shades,
 each with its own shading and lip colour; short / fade, curly, long,
 braids, bald, or a hijab (8 covering colours, scrubs caps and
 headbands sit over it); 10 hair colours; masculine, neutral, or
-feminine body; slimmer, average, or fuller build; shorter, average,
-or taller; facial hair on or off. Traits a person picks, deliberately
-no race or gender button and the same face for everyone; scrubs stay
-modest on every body. Choices save in the same save and travel in
-backup codes. The default is the launch nurse exactly (shade 7, short
-black hair, facial hair on, masculine, average build, taller, because
-the original tall figure fills the frame), and saves and backup codes
-written before customization have no appearance field and load as
-that nurse, byte-exact by test hash, every shop item included.
+feminine body; three sliders (body shape, build / size, height, each
+0 to 100 in steps of 5, with a word and the number); and facial hair
+as none, light shadow, mustache, goatee, short beard, or full beard,
+in the hair colour and covered (not erased) under a hijab. The nurse
+sticks in view beside the controls, above them on a phone, and
+redraws on every slider step with no full render, so a drag is never
+broken. Traits a person picks, deliberately no race button and no
+makeup; eyes, brows, nose and mouth are the same for everyone, and
+the V-neck depth, hem length and trousers length never change, so
+scrubs stay equally modest on every body. Choices save in the same save and travel in
+backup codes.
 
-Fitting: garments were drawn once in absolute coordinates, so arms,
-scrubs top and coat scale horizontally as one group about the centre
-line, trousers scale on their own, shoes are shifted to the leg
-stance without stretching, and kit and bag follow the torso at a
-damped rate so a badge stays on the chest and a tote stays in frame.
-Feminine also gets a shaped scrubs top (printed detail clipped to it)
-and a hip curve in the trousers colour. Height is one uniform scale
-about the soles, so a shorter nurse is smaller, never squashed, with
-feet on the floor. Honest limits: this is a fit, not a tailor. A long
-coat mostly hides the hips, kit circles (a stethoscope chestpiece) go
-at most about 9 percent oval on the fullest build, a shorter nurse's
-head is smaller too and sits lower in the cropped shop previews, and
-facial hair is one beard shape, covered (not erased) under a hijab.
+The bodies are real silhouettes, not one squeeze of the launch nurse:
+shoulder, chest, waist, hem, hip, leg, neck, cheek, jaw, chin and arm
+offsets at shape 0, 60 and 100, interpolated by the shape slider.
+At the default shape 60 the feminine nurse has much narrower
+shoulders and waist, a clear chest curve under loose scrubs, wider
+hips and a slimmer neck and jaw than the masculine nurse, neutral
+sits between, and the arms hang clear of the waist so the waist can
+actually be seen. Even shape 100 keeps a loose scrubs drape. Build
+is 0.88 at 0, 1 at 40 and 1.24 at 100 (the old pills were 0.92 to
+1.12, with the new range mostly on the larger side); height is 0.82
+at 0, 1 at 90 and 1.02 at 100 (old 0.88 to 1), one uniform scale
+about the soles so a shorter nurse is smaller, never squashed, feet
+on the floor, and the tallest cap still in frame.
+
+The default is the launch nurse exactly (shade 7, short black hair,
+the launch short beard, masculine at shape 60, build 40, height 90):
+masculine at shape 60 draws the untouched launch paths, so saves and
+backup codes from before customization, and a default save from the
+pill version, are byte-exact by test hash, every shop item included.
+Pill saves map to the nearest stop: build slimmer 15, average 40,
+fuller 70; height shorter 30, average 60, taller 90; facial hair on
+is the short beard, off is none; and they take shape 60, so a saved
+feminine or neutral nurse now reads clearly on purpose.
+
+Fitting: build scales arms, top and coat together about the centre
+line and trousers on their own, never the head; coat and vest panels
+are cut to the same profile with a loose margin, printed detail is
+clipped to the garment, and pockets move with the waist. Kit and
+bags are carried, not stretched: badge, pens, clipboard, backpack
+and tote translate with the torso (the tote is capped at the frame
+edge and its strap rerouted to the actual shoulder), only the
+stethoscope tubing follows the chest and its chestpiece stays round,
+and shoes shift to the leg stance. Shop preview crops widen for a
+larger build and follow the height scale, so a short nurse's cap
+preview shows her cap. Honest limits: this is a fit, not a tailor.
+The launch figure already nearly fills the frame, so most of the
+height range is below it and only 2 percent above; a large nurse
+carries the tote closer and a backpack is mostly shoulder and strap;
+a shorter nurse's head is smaller too; long hair and braids still
+cover much of the chest; and the short beard is the thin launch
+beard, kept that way for the exact default, with the full beard for
+anyone who wants more.
 
 ## Accessibility and offline
 
@@ -219,9 +250,10 @@ and offline after the first visit.
 economy numbers, power-ups, save migration and unknown ids, backup
 round trip including card markings, flashcard filtering and anti-farm
 reward, the definition leak guard, every shop item drawing, and the
-character customization (launch-nurse hashes, old save and old
-backup code, free choices, every body by build by height by hair,
-sample outfits, every shop item on non-default bodies, fitting
-bounds), and the diagrams: all 19 present, blank versions with zero text, labelled
+character customization (launch-nurse hashes, old and pill-version
+saves and backup codes, slider ranges and every stop, body
+distinction measures, facial hair, free choices, body by shape by
+build by height extremes, sample outfits, every shop item on extreme
+nurses, frame and preview bounds, live slider wiring), and the diagrams: all 19 present, blank versions with zero text, labelled
 versions with text, every mapped id and diagram valid, coverage
 minimums, and the pre/post reveal rule.

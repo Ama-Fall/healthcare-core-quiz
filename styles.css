@@ -362,3 +362,24 @@ body.reduced-motion .flashcard-inner{transition:none}
 .swatch{flex:none;width:24px;height:24px;border-radius:50%;
   border:2px solid rgba(253,242,246,.55);box-shadow:inset 0 -5px 7px rgba(10,3,18,.28)}
 .appearance .chip.active .swatch{border-color:var(--accent-ink)}
+.appearance-layout{display:grid;grid-template-columns:230px 1fr;gap:22px;align-items:start;margin-top:6px}
+.appearance-controls{min-width:0}
+.appearance-controls .appearance-group:first-child{margin-top:2px}
+/* The nurse sticks in view while the controls scroll, clear of the
+   sticky header whose measured height renderHeader publishes. */
+.appearance-preview{position:sticky;top:calc(var(--header-height,76px) + 12px);z-index:5;
+  border-radius:20px;overflow:hidden;line-height:0;background:#1c0f26;
+  border:1px solid rgba(255,196,163,.4);box-shadow:var(--shadow)}
+.appearance-preview svg{width:100%;height:auto;display:block}
+.slider-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.slider-head output{color:var(--amber);font-weight:880;font-variant-numeric:tabular-nums;white-space:nowrap}
+.appearance-slider input[type="range"]{display:block;width:100%;min-height:48px;margin:0;
+  accent-color:var(--accent);cursor:pointer}
+.slider-ends{display:flex;justify-content:space-between;gap:12px;color:var(--muted);
+  font-size:.8rem;font-weight:760;margin-top:-6px}
+.appearance-slider p{margin-top:5px}
+@media (max-width:720px){
+  .appearance-layout{grid-template-columns:1fr;gap:8px}
+  .appearance-preview{display:flex;justify-content:center}
+  .appearance-preview svg{width:auto;height:248px;max-width:100%}
+}

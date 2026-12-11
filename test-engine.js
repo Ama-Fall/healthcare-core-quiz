@@ -195,16 +195,72 @@ const idx = C.buildTermIndex(glossary), m = C.termMatcher(idx);
      '9fc9718c85fe65bbdd4df0001c8b90a5b4dc760e5f20939e8c846980714e48cd',
      'explicit default appearance is the same nurse');
 
-  const O = C.APPEARANCE_OPTIONS;
+  const O = C.APPEARANCE_OPTIONS, SL = C.APPEARANCE_SLIDERS;
   eq(O.skin.length, 8, 'eight skin shades');
   ok(O.skin.every(t => t.skin && t.shade && t.lip), 'every shade has its own shading and lip colour');
   eq(O.hairStyle.map(o => o.id).join(), 'short,curly,long,braids,bald,hijab', 'hair styles');
   ok(O.hairColor.length >= 8 && O.covering.length >= 6, 'hair and hijab colours');
   eq(O.body.map(o => o.id).join(), 'masculine,neutral,feminine', 'bodies');
-  eq(O.build.length + O.height.length + O.facialHair.length, 8, 'build, height, facial hair');
+  eq(O.facialHair.map(o => o.id).join(),
+     'none,stubble,mustache,goatee,short-beard,full-beard', 'six facial hair choices');
+  eq(Object.keys(SL).join(), 'bodyShape,build,height', 'shape, build and height sliders');
+  ok(Object.values(SL).every(c => c.min === 0 && c.max === 100 && c.step === 5 &&
+       c.label && c.low && c.high && c.help),
+     'every slider 0 to 100 in steps of 5, with ends and help written out');
+  ok(!('build' in O) && !('height' in O), 'the old build and height pills are gone');
   ok(!Object.keys(O).some(k => /race|ethnic|gender/i.test(k)) &&
      !Object.values(O).flat().some(o => /race|ethnic/i.test(o.label)),
      'traits only, no race or gender button');
+  ok(C.appearanceSliderLabel('build', 100).includes('100') &&
+     C.appearanceSliderLabel('height', 0).includes('Much shorter') &&
+     C.appearanceSliderLabel('bodyShape', 60).includes('Clear'),
+     'slider values carry a word and the number');
+
+  /* Slider ranges, wider than the pills they replaced (build .92 to
+     1.12, height .88 to 1), and every step moves the nurse. */
+  const geo = a => C.appearanceGeometry(a);
+  eq(geo({ build: 0 }).buildFactor, .88, 'build 0 is .88');
+  eq(geo({ build: 40 }).buildFactor, 1, 'build 40 is the launch build');
+  ok(Math.abs(geo({ build: 100 }).buildFactor - 1.24) < 1e-9, 'build 100 is 1.24, real size');
+  eq(geo({ height: 0 }).height, .82, 'height 0 is .82');
+  eq(geo({ height: 90 }).height, 1, 'height 90 is the launch height');
+  ok(Math.abs(geo({ height: 100 }).height - 1.02) < 1e-9, 'height 100 is 1.02');
+  const stops = Array.from({ length: 21 }, (v, i) => i * 5);
+  ok(stops.every((v, i) => !i || geo({ build: v }).torso > geo({ build: v - 5 }).torso),
+     'every build step is visibly wider than the last');
+  ok(stops.every((v, i) => !i || geo({ height: v }).height > geo({ height: v - 5 }).height),
+     'every height step is taller than the last');
+  ok(new Set(stops.map(v => C.characterSVG(C.DEFAULT_EQUIPPED,
+       { uid: 's', appearance: { build: v } }))).size === 21 &&
+     new Set(stops.map(v => C.characterSVG(C.DEFAULT_EQUIPPED,
+       { uid: 's', appearance: { height: v } }))).size === 21,
+     'all 21 build and height stops draw a different nurse');
+
+  /* The bodies are clearly different at the default shape 60, in the
+     same modest scrubs: shoulders, chest, waist, hips, neck, jaw. */
+  const M = geo({}).measures, N = geo({ body: 'neutral' }).measures,
+        F = geo({ body: 'feminine' }).measures;
+  ok(M.shoulder - F.shoulder > 9 && M.waist - F.waist > 16 && F.hip - M.hip > 5,
+     'feminine: much narrower shoulders and waist, wider hips (' +
+     [F.shoulder, F.waist, F.hip].map(v => Math.round(v)).join('/') + ' against ' +
+     [M.shoulder, M.waist, M.hip].map(v => Math.round(v)).join('/') + ')');
+  ok(F.chest - F.waist > 10, 'feminine chest curve is clear under loose scrubs');
+  ok(F.neck < N.neck && N.neck < M.neck && F.jaw < N.jaw && N.jaw < M.jaw,
+     'neck and jaw follow the body');
+  ok(F.waist < N.waist && N.waist < M.waist && F.shoulder < N.shoulder &&
+     N.shoulder < M.shoulder, 'neutral sits between, not on top of either');
+  ok(stops.every((v, i) => !i ||
+       geo({ body: 'feminine', bodyShape: v }).measures.waist <=
+       geo({ body: 'feminine', bodyShape: v - 5 }).measures.waist + 1e-9) &&
+     geo({ body: 'feminine', bodyShape: 100 }).measures.hip >
+     geo({ body: 'feminine', bodyShape: 0 }).measures.hip + 8,
+     'feminine shape slider: waist in, hips out, all the way');
+  ok(geo({ bodyShape: 100 }).measures.shoulder > M.shoulder + 7 &&
+     geo({ bodyShape: 100 }).measures.jaw > M.jaw &&
+     geo({ bodyShape: 0 }).measures.shoulder < M.shoulder,
+     'masculine shape slider: shoulders and jaw grow past the launch nurse');
+  ok(geo({ body: 'feminine', bodyShape: 100 }).measures.waist > 36,
+     'even the most pronounced waist keeps a loose scrubs drape, no caricature');
 
   /* Old save and old backup code: no appearance field at all */
   const old = C.sanitizeSave({ lifetimeXP: 340, coins: 57, missed: ['vitals-01'],
@@ -213,63 +269,111 @@ const idx = C.buildTermIndex(glossary), m = C.termMatcher(idx);
      'save from before customization loads as the exact original nurse');
   ok(old.lifetimeXP === 340 && old.coins === 57 && old.cardMarks['fc-x'] === 'known',
      'old save progress untouched');
-  const oldCode = Buffer.from(JSON.stringify({ marker: 'healthcare-core-quiz-backup-v1',
-    save: { version: 1, lifetimeXP: 340, coins: 57, missed: ['vitals-01'],
-            cardMarks: { 'fc-x': 'learning' }, ownedItems: ['top-mint'],
-            equipped: { top: 'top-mint' } } }), 'utf8').toString('base64')
+  const codeOf = save => Buffer.from(JSON.stringify(
+    { marker: 'healthcare-core-quiz-backup-v1', save }), 'utf8').toString('base64')
     .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  const restored = C.decodeBackup(oldCode);
+  const restored = C.decodeBackup(codeOf({ version: 1, lifetimeXP: 340, coins: 57,
+    missed: ['vitals-01'], cardMarks: { 'fc-x': 'learning' }, ownedItems: ['top-mint'],
+    equipped: { top: 'top-mint' } }));
   ok(restored && restored.lifetimeXP === 340 && restored.equipped.top === 'top-mint' &&
      restored.cardMarks['fc-x'] === 'learning', 'old backup code restores progress and outfit');
   eq(JSON.stringify(restored.appearance), JSON.stringify(C.DEFAULT_APPEARANCE),
      'old backup code restores the exact original nurse');
 
-  /* New choices: free, saved, in backup codes, bad fields fall back alone */
+  /* The first customization version's pills, in saves and backup codes */
+  [['slimmer', 15], ['average', 40], ['fuller', 70]].forEach(([pill, v]) =>
+    eq(C.sanitizeAppearance({ build: pill }).build, v, 'old build pill ' + pill + ' is ' + v));
+  [['shorter', 30], ['average', 60], ['taller', 90]].forEach(([pill, v]) =>
+    eq(C.sanitizeAppearance({ height: pill }).height, v, 'old height pill ' + pill + ' is ' + v));
+  eq(C.sanitizeAppearance({ facialHair: 'on' }).facialHair, 'short-beard',
+     'facial hair on was the launch short beard');
+  eq(C.sanitizeAppearance({ facialHair: 'off' }).facialHair, 'none', 'facial hair off is none');
+  eq(sha(C.characterSVG(C.DEFAULT_EQUIPPED, { uid: 'test', appearance:
+       { body: 'masculine', build: 'average', height: 'taller', facialHair: 'on' } })),
+     '9fc9718c85fe65bbdd4df0001c8b90a5b4dc760e5f20939e8c846980714e48cd',
+     'a default pill save is still byte-exact, not just close');
+  const pillBackup = C.decodeBackup(codeOf({ version: 1, lifetimeXP: 99, coins: 12,
+    appearance: { skin: 'tone-2', hairStyle: 'braids', hairColor: 'auburn',
+                  covering: 'mint', body: 'feminine', build: 'fuller',
+                  height: 'shorter', facialHair: 'off' } }));
+  ok(pillBackup && pillBackup.lifetimeXP === 99 && pillBackup.appearance.build === 70 &&
+     pillBackup.appearance.height === 30 && pillBackup.appearance.bodyShape === 60 &&
+     pillBackup.appearance.facialHair === 'none' && pillBackup.appearance.hairStyle === 'braids',
+     'pill backup code maps to sliders at the clear shape, progress kept');
+
+  /* New choices: free, clamped, saved, in backup codes */
   const s = C.defaultSave(); s.coins = 33; s.spendableXP = 90;
   const ownedBefore = s.ownedItems.join();
   Object.keys(O).forEach(k => O[k].forEach(o =>
     ok(C.setAppearance(s, k, o.id).ok, 'free choice sets: ' + k + ' ' + o.id)));
+  Object.keys(SL).forEach(k => ok(stops.every(v => C.setAppearance(s, k, v).ok &&
+    s.appearance[k] === v), 'every ' + k + ' slider stop sets, free'));
   ok(s.coins === 33 && s.spendableXP === 90 && s.ownedItems.join() === ownedBefore,
      'every appearance choice is free (coins, points, items untouched)');
-  ok(!C.setAppearance(s, 'skin', 'banana').ok && !C.setAppearance(s, 'nope', 'x').ok,
-     'unknown appearance refused');
+  ok(!C.setAppearance(s, 'skin', 'banana').ok && !C.setAppearance(s, 'nope', 'x').ok &&
+     !C.setAppearance(s, 'build', 'banana').ok, 'unknown appearance refused');
   const picked = { skin: 'tone-2', hairStyle: 'hijab', hairColor: 'auburn', covering: 'mint',
-                   body: 'feminine', build: 'fuller', height: 'shorter', facialHair: 'on' };
+                   body: 'feminine', bodyShape: 100, build: 100, height: 0,
+                   facialHair: 'full-beard' };
   s.appearance = Object.assign({}, picked);
   eq(JSON.stringify(C.decodeBackup(C.encodeBackup(s)).appearance), JSON.stringify(picked),
-     'appearance survives a backup round trip');
-  const partial = C.sanitizeAppearance({ skin: 'tone-1', body: 'banana', height: 42 });
-  ok(partial.skin === 'tone-1' && partial.body === 'masculine' && partial.height === 'taller',
-     'a bad appearance field falls back on its own');
+     'slider extremes survive a backup round trip');
+  const clamped = C.sanitizeAppearance({ build: 999, height: -20, bodyShape: 42 });
+  ok(clamped.build === 100 && clamped.height === 0 && clamped.bodyShape === 40,
+     'slider values clamp and round to a stop');
+  const partial = C.sanitizeAppearance({ skin: 'tone-1', body: 'banana', build: 'banana',
+                                         height: '80' });
+  ok(partial.skin === 'tone-1' && partial.body === 'masculine' && partial.build === 40 &&
+     partial.height === 80, 'a bad appearance field falls back on its own');
+
+  /* Facial hair: six different drawings, hair colour, covered not erased */
   const beard = 'M132 96q6 14 28 16';
-  const hijabSVG = C.characterSVG(C.DEFAULT_EQUIPPED, { uid: 'h', appearance: picked });
-  ok(hijabSVG.includes('fill-rule="evenodd"') && !hijabSVG.includes(beard),
-     'hijab drawn, facial hair covered rather than drawn through it');
-  eq(C.sanitizeAppearance(picked).facialHair, 'on', 'covered facial hair choice is kept');
-  ok(!C.characterSVG(C.DEFAULT_EQUIPPED,
-       { uid: 'h', appearance: { facialHair: 'off' } }).includes(beard), 'facial hair off');
-  ok(O.skin.every(t => C.characterSVG(C.DEFAULT_EQUIPPED,
-       { uid: 'h', appearance: { skin: t.id } }).includes(t.skin)), 'every skin shade drawn');
-  ok(O.hairColor.every(t => C.characterSVG(C.DEFAULT_EQUIPPED,
-       { uid: 'h', appearance: { hairColor: t.id, hairStyle: 'long' } }).includes(t.c)),
+  const face = a => C.characterSVG(C.DEFAULT_EQUIPPED, { uid: 'h', appearance: a });
+  eq(new Set(O.facialHair.map(o => face({ facialHair: o.id, hairStyle: 'bald' }))).size, 6,
+     'all six facial hair choices draw differently');
+  ok(O.facialHair.filter(o => o.id !== 'none').every(o =>
+       face({ facialHair: o.id, hairStyle: 'bald', hairColor: 'rose' }).includes('#c45a80')),
+     'facial hair follows the hair colour (bald, so only the beard can be rose)');
+  ok(face({ facialHair: 'short-beard' }).includes(beard), 'short beard is the launch beard');
+  eq(face({ hairStyle: 'hijab', facialHair: 'full-beard' }),
+     face({ hairStyle: 'hijab', facialHair: 'none' }),
+     'under a hijab facial hair is covered, drawing identical to none');
+  eq(C.sanitizeAppearance(picked).facialHair, 'full-beard',
+     'covered facial hair choice is kept');
+  ok(face(picked).includes('fill-rule="evenodd"'), 'hijab still drawn at the extremes');
+  ok(O.skin.every(t => face({ skin: t.id }).includes(t.skin)), 'every skin shade drawn');
+  ok(O.hairColor.every(t => face({ hairColor: t.id, hairStyle: 'long' }).includes(t.c)),
      'every hair colour drawn');
 
-  /* Every body x build x height x hair, then sample outfits and every
-     shop item on non-default bodies: valid art, no NaN, shape rules. */
+  /* Live sliders in the page, not a render that would break a drag */
+  const appSrc = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
+  ok(appSrc.includes('type="range"') && appSrc.includes('data-appearance-slider') &&
+     appSrc.includes("addEventListener('input'") &&
+     appSrc.includes('id="appearance-preview"') && appSrc.includes('<output'),
+     'range sliders, value output, sticky live preview, input handler');
+  ok(appSrc.includes('appearancePreviewBox(item.slot, save.appearance)'),
+     'shop previews are refitted to the nurse');
+
+  /* Bodies x shapes x builds x heights, sample outfits, and every shop
+     item on extreme nurses: valid art, no NaN, shape rules. */
   let combos = 0, bad = [];
   const check = (svg, a, label) => {
     combos++;
     if (!svg.startsWith('<svg') || /NaN|undefined|Infinity/.test(svg) || svg.length < 500) bad.push(label);
-    if (a.height !== 'taller' && !svg.includes('translate(160 456)')) bad.push(label + ' height');
-    if (a.body === 'feminine' && !svg.includes('M106 118q54-18')) bad.push(label + ' shaped top');
+    if (a.height !== 90 && !svg.includes('translate(160 456)')) bad.push(label + ' height');
+    if (!(a.body === 'masculine' && a.bodyShape === 60) &&
+        svg.includes('M104 118q56-18 112 0l10 132')) bad.push(label + ' launch rectangle leaked');
     if (a.hairStyle === 'hijab' && svg.includes(beard)) bad.push(label + ' beard through hijab');
   };
-  O.body.forEach(b => O.build.forEach(bu => O.height.forEach(h => O.hairStyle.forEach(hs => {
-    const a = { body: b.id, build: bu.id, height: h.id, hairStyle: hs.id };
-    check(C.characterSVG(C.DEFAULT_EQUIPPED, { uid: 'c', appearance: a }),
-          C.sanitizeAppearance(a), [b.id, bu.id, h.id, hs.id].join('/'));
-  }))));
-  eq(combos, 162, 'every body x build x height x hair combination rendered');
+  O.body.forEach(b => [0, 60, 100].forEach(shape => [0, 40, 100].forEach(build =>
+    [0, 90, 100].forEach(height => {
+      const a = { body: b.id, bodyShape: shape, build, height,
+                  hairStyle: O.hairStyle[combos % 6].id,
+                  facialHair: O.facialHair[combos % 6].id };
+      check(C.characterSVG(C.DEFAULT_EQUIPPED, { uid: 'c', appearance: a }),
+            C.sanitizeAppearance(a), [b.id, shape, build, height].join('/'));
+    }))));
+  eq(combos, 81, 'every body x shape x build x height extreme rendered');
   const outfits = [
     { coat: 'coat-senior', accessory: 'kit-mint', head: 'head-heartbeat', bag: 'bag-pack' },
     { coat: 'coat-jacket', accessory: 'kit-clipboard', bag: 'bag-tote', top: 'top-mint',
@@ -282,36 +386,58 @@ const idx = C.buildTermIndex(glossary), m = C.termMatcher(idx);
       accessory: 'kit-pens' },
     { top: 'top-monitor', bottom: 'bottom-piped', shoes: 'shoes-heartbeat',
       accessory: 'kit-rose', coat: 'coat-white' }];
-  outfits.forEach((outfit, i) => O.body.forEach(b => O.build.forEach(bu => O.height.forEach(h => {
-    const a = { body: b.id, build: bu.id, height: h.id,
-                hairStyle: O.hairStyle[(i + combos) % 6].id, skin: O.skin[combos % 8].id };
+  const extremes = [
+    { bodyShape: 100, build: 100, height: 100 },
+    { bodyShape: 100, build: 0, height: 0, hairStyle: 'braids' },
+    { bodyShape: 0, build: 100, height: 0, hairStyle: 'hijab' }];
+  outfits.forEach((outfit, i) => O.body.forEach(b => extremes.forEach((x, j) => {
+    const a = Object.assign({ body: b.id, skin: O.skin[(i + j) % 8].id }, x);
     check(C.characterSVG(Object.assign({}, C.DEFAULT_EQUIPPED, outfit),
                          { uid: 'c', appearance: a }),
-          C.sanitizeAppearance(a), 'outfit ' + i + ' ' + b.id + '/' + bu.id + '/' + h.id);
-  }))));
-  C.SHOP_ITEMS.forEach(item => O.body.forEach(b => {
+          C.sanitizeAppearance(a), 'outfit ' + i + ' ' + b.id + ' extreme ' + j);
+  })));
+  C.SHOP_ITEMS.forEach(item => O.body.forEach((b, j) => {
     const e = Object.assign({}, C.DEFAULT_EQUIPPED); e[item.slot] = item.id;
-    const a = { body: b.id, build: b.id === 'feminine' ? 'slimmer' : 'fuller',
-                height: 'shorter', hairStyle: 'braids' };
+    const a = Object.assign({ body: b.id }, extremes[j]);
     check(C.characterSVG(e, { uid: 'c', appearance: a }), C.sanitizeAppearance(a),
-          item.id + ' on ' + b.id);
+          item.id + ' on extreme ' + b.id);
+    const box = C.appearancePreviewBox(item.slot, a);
+    if (box && box.split(' ').some(v => !isFinite(Number(v)))) bad.push(item.id + ' preview box');
   }));
   eq(bad.length, 0, 'all ' + combos + ' combinations valid art' +
      (bad.length ? ' (bad: ' + bad.slice(0, 4).join(', ') + ')' : ''));
 
-  /* Fitting bounds from the same geometry the drawing uses */
-  O.body.forEach(b => O.build.forEach(bu => O.height.forEach(h => {
-    const g = C.appearanceGeometry({ body: b.id, build: bu.id, height: h.id });
-    const label = b.id + '/' + bu.id + '/' + h.id;
-    ok(160 + 148 * g.bag <= 320, label + ': tote stays in frame');
-    ok(160 + 89 * g.torso <= 320 && 160 - 124 * g.kit >= 0, label + ': arms and clipboard in frame');
-    ok(62 * g.kit <= 66 * g.torso + .001, label + ': badge stays on the scrubs');
-    ok(g.height <= 1 && 456 - (456 - 10) * g.height >= 0, label + ': cap never clipped, feet at y 456');
-    ok(Math.abs(g.torso - 1) < .15 && Math.abs(g.legs - 1) < .15,
-       label + ': garment scale stays a fit, not a stretch');
-  })));
+  /* Fitting bounds from the same geometry the drawing uses, at every
+     extreme and through the height scale: nothing clips the 320 by
+     480 frame, the badge stays on the chest, feet stay at y 456. */
+  O.body.forEach(b => [0, 60, 100].forEach(shape => [0, 40, 100].forEach(build =>
+    [0, 90, 100].forEach(height => {
+      const g = geo({ body: b.id, bodyShape: shape, build, height });
+      const label = [b.id, shape, build, height].join('/');
+      const X = x => 160 + (x - 160) * g.height;
+      const edges = [160 - g.measures.arms, 160 + g.measures.arms,
+                     160 - g.measures.hip, 160 + g.measures.hip,
+                     308 + g.shift.tote, 268 + g.shift.pack,
+                     35 + g.shift.clipboard, 230 + 36 * (g.legs - 1),
+                     90 - 36 * (g.legs - 1), 219 + g.shift.chestpiece];
+      ok(edges.every(x => X(x) >= 0 && X(x) <= 320) && 456 - (456 - 10) * g.height >= 0,
+         label + ': arms, hips, tote, pack, clipboard, shoes and cap in frame');
+      ok(222 + g.shift.badgeRight <= 160 + g.measures.chest + 6 &&
+         102 + g.shift.badgeLeft >= 160 - g.measures.chest - 8,
+         label + ': badge stays on the chest, both sides');
+    }))));
+  const shortCap = C.appearancePreviewBox('head', { height: 0 }).split(' ').map(Number);
+  ok(shortCap[1] < 456 - 446 * .82 && shortCap[1] + shortCap[3] > 150,
+     'a short nurse cap preview follows her head down, not empty ward');
+  const largeBag = C.appearancePreviewBox('bag',
+    { build: 100, height: 100, bodyShape: 100 }).split(' ').map(Number);
+  eq(largeBag[0] + largeBag[2], 320, 'a large nurse bag preview widens to the whole frame');
+  ok(['head','top','coat','accessory','bottom','shoes','bag'].every(slot =>
+       extremes.every(x => { const v = C.appearancePreviewBox(slot, x).split(' ').map(Number);
+         return v[0] >= 0 && v[1] >= 0 && v[0] + v[2] <= 320.1 && v[1] + v[3] <= 480.1; })),
+     'every preview crop stays inside the drawing');
   const swSrc = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
-  ok(swSrc.includes('healthcare-core-quiz-v3'), 'service worker cache bumped for customization');
+  ok(swSrc.includes('healthcare-core-quiz-v4'), 'service worker cache bumped for sliders');
 }
 
 /* ---- diagrams: blank before answering, labelled after ---- */
