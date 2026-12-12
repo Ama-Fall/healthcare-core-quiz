@@ -179,20 +179,26 @@ const idx = C.buildTermIndex(glossary), m = C.termMatcher(idx);
 /* ---- character customization: free traits, exact default ---- */
 {
   const sha = t => crypto.createHash('sha256').update(t).digest('hex');
-  /* Hashes taken from the site as it launched, before customization
-     existed. Identity geometry emits no transform, so the default
-     nurse and every shop item on that nurse must stay byte-exact. */
+  /* Hashes retaken Dec 11, 2026 after the deliberate realistic redraw
+     (true head proportion, shaded skin and fabric, real face and
+     trainers), and again the same day when the hero backgrounds became
+     real rooms (headwall, monitor, IV pole, bed; no moon, sparkles or
+     floating crosses), effects became light, and arms, hands, coat
+     and badge were redrawn; before that they were the launch nurse. Identity
+     geometry still emits no body transform, so the default nurse and
+     every shop item on that nurse must stay byte-exact to the redraw,
+     and old saves must still land on exactly this nurse. */
   eq(sha(C.characterSVG(C.DEFAULT_EQUIPPED, { uid: 'test' })),
-     '9fc9718c85fe65bbdd4df0001c8b90a5b4dc760e5f20939e8c846980714e48cd',
-     'default nurse byte-exact to the launch nurse');
+     'c60c5971f3c3b265b118a2509df8ec39168aabfc6b3657acc02b1edbf99fec43',
+     'default nurse byte-exact to the realistic redraw');
   eq(sha(C.SHOP_ITEMS.map(i => {
        const e = Object.assign({}, C.DEFAULT_EQUIPPED); e[i.slot] = i.id;
        return C.characterSVG(e, { uid: 't' });
      }).join('')),
-     'c7ca05c6fd0041c49ec24e48f6df717d6d71cc0b119762a591bf2b987d778a98',
+     '3c56a26eb344131a2400142cb16f72ed44d43d734b393439a65d3f65d80abbb1',
      'all 76 shop items on the default nurse byte-exact');
   eq(sha(C.characterSVG(C.DEFAULT_EQUIPPED, { uid: 'test', appearance: C.DEFAULT_APPEARANCE })),
-     '9fc9718c85fe65bbdd4df0001c8b90a5b4dc760e5f20939e8c846980714e48cd',
+     'c60c5971f3c3b265b118a2509df8ec39168aabfc6b3657acc02b1edbf99fec43',
      'explicit default appearance is the same nurse');
 
   const O = C.APPEARANCE_OPTIONS, SL = C.APPEARANCE_SLIDERS;
@@ -290,7 +296,7 @@ const idx = C.buildTermIndex(glossary), m = C.termMatcher(idx);
   eq(C.sanitizeAppearance({ facialHair: 'off' }).facialHair, 'none', 'facial hair off is none');
   eq(sha(C.characterSVG(C.DEFAULT_EQUIPPED, { uid: 'test', appearance:
        { body: 'masculine', build: 'average', height: 'taller', facialHair: 'on' } })),
-     '9fc9718c85fe65bbdd4df0001c8b90a5b4dc760e5f20939e8c846980714e48cd',
+     'c60c5971f3c3b265b118a2509df8ec39168aabfc6b3657acc02b1edbf99fec43',
      'a default pill save is still byte-exact, not just close');
   const pillBackup = C.decodeBackup(codeOf({ version: 1, lifetimeXP: 99, coins: 12,
     appearance: { skin: 'tone-2', hairStyle: 'braids', hairColor: 'auburn',
@@ -437,7 +443,7 @@ const idx = C.buildTermIndex(glossary), m = C.termMatcher(idx);
          return v[0] >= 0 && v[1] >= 0 && v[0] + v[2] <= 320.1 && v[1] + v[3] <= 480.1; })),
      'every preview crop stays inside the drawing');
   const swSrc = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
-  ok(swSrc.includes('healthcare-core-quiz-v4'), 'service worker cache bumped for sliders');
+  ok(swSrc.includes('healthcare-core-quiz-v6'), 'service worker cache bumped for realistic pictures');
 }
 
 /* ---- diagrams: blank before answering, labelled after ---- */
@@ -500,6 +506,24 @@ const idx = C.buildTermIndex(glossary), m = C.termMatcher(idx);
     const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
     ok(sw.includes("'visuals.js'") && sw.includes("'visual-map.js'") &&
        !sw.includes('healthcare-core-quiz-v1'), 'service worker precaches diagrams, cache bumped');
+    /* Study Guide title everywhere title-like; save key and ids fixed */
+    const manifest = fs.readFileSync(path.join(__dirname, 'manifest.webmanifest'), 'utf8');
+    ok(html.includes('<title>Healthcare Core Facts Study Guide</title>') &&
+       manifest.includes('"name": "Healthcare Core Facts Study Guide"') &&
+       appSrc.includes('<h1>Healthcare Core Facts Study Guide</h1>') &&
+       !html.includes('Healthcare Core Facts Quiz') && html.includes('<span>Practice</span>'),
+       'exact Study Guide title, Practice tab');
+    eq(C.SAVE_KEY, 'healthcare-core-quiz-save-v1', 'save key unchanged by the rename');
+    /* Realistic redraw guards: anatomical paint, no valentine heart,
+       blank heart walls uniform and colourless, no dial needle blank */
+    const visSrc = fs.readFileSync(visualsPath, 'utf8');
+    ok(visSrc.includes('hcHeart') && visSrc.includes('aneroid') && visSrc.includes('oximeter') &&
+       !visSrc.includes('M0 30 C-36 8'), 'clinical illustration, no valentine heart');
+    ok(!diagrams.heartflow.svg(false).includes('#8e2f36') &&
+       diagrams.heartflow.svg(true).includes('#8e2f36'),
+       'blank heart has no oxygen colour or thick-wall giveaway');
+    ok(!diagrams.bp.svg(false).includes('#b02a32') && diagrams.bp.svg(true).includes('#b02a32'),
+       'blank dial has no needle');
   }
 }
 

@@ -1,4 +1,4 @@
-# Healthcare Core Facts Quiz
+# Healthcare Core Facts Study Guide
 
 A personal game-based study site: multiple choice quiz, flashcards of the
 same facts, and a ward reference, with tappable definitions everywhere,
@@ -48,7 +48,7 @@ window.QUIZ_DATA = { version: 1,
 Then run `node test-engine.js`. The tests check the schema, not counts,
 so they should pass unchanged on the real file. No service worker
 version bump is needed for data (network-first,
-`healthcare-core-quiz-v4` since the character sliders);
+`healthcare-core-quiz-v5` since the realistic pictures and Study Guide rename);
 bump it only if the precache list changes.
 If `flashcards` is absent or empty, the Cards tab and card mode hide
 themselves.

@@ -1,6 +1,9 @@
 'use strict';
-/* Original schematic diagrams for the Healthcare Core Facts quiz,
-   drawn as inline SVG in the site's "night shift on the ward" style:
+/* Original clinical diagrams for the Healthcare Core Facts Study Guide,
+   redrawn Dec 11, 2026 as realistic textbook-style SVG illustration
+   (true proportions and landmarks, natural tissue colours, gradients,
+   shading and equipment as it looks in real life; illustrations, not
+   photographs) in the site's "night shift on the ward" style:
    deep plum and aubergine, blush rose, periwinkle, soft mint and
    peach, warm lamp glow and faint chart lines. No copied textbook,
    stock or other-site images; every shape here is drawn in code.
@@ -60,11 +63,47 @@
     var w=s.length*size*0.60+20;
     return rect(cx-w/2,cy-13,w,26,13,fill,'none',0)+
       T(cx,cy+5,s,{size:size,fill:ink||C.dark,weight:850}); }
-  function card(x,y,w,h,accent){ return rect(x,y,w,h,18,C.card,C.line,1.5)+
+  function card(x,y,w,h,accent){ return rect(x,y,w,h,18,'url(#hcCard)',C.line,1.5)+
     (accent?rect(x,y+14,6,h-28,3,accent,'none',0):''); }
+  /* Shared paint: tissue, skin, glass, metal and device gradients.
+     Identical defs in every diagram, so duplicate ids across diagrams
+     on one page always resolve to the same paint. */
+  function defs(){
+    function lin(id,stops,x2,y2){ return '<linearGradient id="'+id+'" x1="0" y1="0" x2="'+(x2==null?0.35:x2)+
+      '" y2="'+(y2==null?1:y2)+'">'+stops.map(function(q){
+        return '<stop offset="'+q[0]+'" stop-color="'+q[1]+'"'+(q[2]!=null?' stop-opacity="'+q[2]+'"':'')+'/>';}).join('')+'</linearGradient>'; }
+    function rad(id,stops,fx,fy){ return '<radialGradient id="'+id+'" cx=".5" cy=".5" r=".72" fx="'+(fx||.34)+
+      '" fy="'+(fy||.28)+'">'+stops.map(function(q){
+        return '<stop offset="'+q[0]+'" stop-color="'+q[1]+'"'+(q[2]!=null?' stop-opacity="'+q[2]+'"':'')+'/>';}).join('')+'</radialGradient>'; }
+    return '<defs>'+
+      lin('hcBg',[[0,'#241236'],[.55,'#180b24'],[1,'#12071c']],.25,1)+
+      lin('hcCard',[[0,'#35204c'],[1,'#251438']],.2,1)+
+      rad('hcShadow',[[0,'#000000',.5],[.7,'#000000',.22],[1,'#000000',0]],.5,.5)+
+      rad('hcHeart',[[0,'#d97a6c'],[.45,'#b04a44'],[1,'#6e232c']])+
+      rad('hcMuscle',[[0,'#c95f58'],[.5,'#9c383e'],[1,'#5f1e28']])+
+      rad('hcLung',[[0,'#e5a294'],[.5,'#c4746e'],[1,'#7c3c44']])+
+      rad('hcBrain',[[0,'#e8b3a2'],[.55,'#cb8d80'],[1,'#8a554f']])+
+      rad('hcKidney',[[0,'#b65a52'],[.5,'#8e353e'],[1,'#571e28']])+
+      rad('hcLiver',[[0,'#a85a50'],[.5,'#7c3536'],[1,'#4a1e24']])+
+      rad('hcStomach',[[0,'#eec0a6'],[.55,'#d19174'],[1,'#96604e']])+
+      rad('hcNode',[[0,'#e2a98e'],[.55,'#c07a66'],[1,'#7e4a44']])+
+      rad('hcGall',[[0,'#7d9a5e'],[.6,'#4c6b42'],[1,'#2c442c']])+
+      rad('hcRBC',[[0,'#d96a5c'],[.62,'#b23a36'],[1,'#701e24']],.4,.35)+
+      rad('hcBone',[[0,'#f4e8d2'],[.6,'#dcc6a2'],[1,'#a98d68']])+
+      rad('hcNeutral',[[0,'#8d779c'],[.55,'#665273'],[1,'#40304e']])+
+      rad('hcDropRed',[[0,'#e07060'],[.55,'#a82e32'],[1,'#5e141e']],.36,.3)+
+      rad('hcDropCool',[[0,'#bfe3f2'],[.55,'#6ea6cc'],[1,'#365a86']],.36,.3)+
+      lin('hcSkin',[[0,'#c98a68'],[.5,'#a96c4c'],[1,'#7e4f36']],1,.25)+
+      lin('hcMetal',[[0,'#e8ecf2'],[.35,'#aab0bc'],[.62,'#d4d9e2'],[1,'#767c8a']],1,.3)+
+      lin('hcPlastic',[[0,'#ffffff'],[.55,'#e3e0e8'],[1,'#b3adc0']],1,.2)+
+      lin('hcDevice',[[0,'#4c5a78'],[.5,'#2e3850'],[1,'#171e30']],.7,1)+
+      lin('hcGlass',[[0,'#dfeef6',.5],[.3,'#aebfd0',.16],[.75,'#8fa4ba',.22],[1,'#d6e6f0',.45]],1,0)+
+      lin('hcCuff',[[0,'#3c4c74'],[.5,'#273354'],[1,'#161e36']],1,.15)+
+      rad('hcCell',[[0,'#7a4a66'],[.6,'#54304e'],[1,'#33203c']])+
+      '</defs>'; }
   /* Night-ward backdrop: plum, lamp glow top right, chart lines. */
   function open(){ var s='<svg viewBox="0 0 520 360" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">'+
-      rect(0,0,520,360,18,C.bg,C.line,1.5)+
+      defs()+rect(0,0,520,360,18,'url(#hcBg)',C.line,1.5)+
       circ(472,6,120,C.peach,'none',0,0.10)+circ(472,6,66,C.peach,'none',0,0.10)+
       circ(18,352,104,C.rose,'none',0,0.07)+circ(520,330,80,C.peri,'none',0,0.07), y;
     for(y=36;y<360;y+=36) s+=ln(8,y,512,y,'rgba(255,158,181,.06)',1);
@@ -73,43 +112,286 @@
   function dots(list,r,fill,op){ var s='',i;
     for(i=0;i<list.length;i++) s+=circ(list[i][0],list[i][1],r,fill,'none',0,op); return s; }
 
-  /* ---- small original organ and object shapes (centred on 0,0) ---- */
-  function heartI(fill){ return P('M0 30 C-36 8 -40 -12 -25 -25 C-13 -35 0 -27 0 -16 '+
-    'C0 -27 13 -35 25 -25 C40 -12 36 8 0 30 Z','none',0,fill)+
-    P('M-22 -18 C-16 -24 -8 -24 -4 -19','rgba(255,255,255,.55)',4,'none'); }
-  function lungsI(fill,lineC){ return P('M0 -34 L0 -14',lineC||C.muted,6,'none')+
-    P('M0 -16 C-8 -10 -13 -6 -18 0 M0 -16 C8 -10 13 -6 18 0',lineC||C.muted,4,'none')+
-    P('M-7 -12 C-26 -18 -38 -6 -38 12 C-38 28 -30 34 -18 33 C-9 32 -6 26 -6 14 C-6 2 -6 -6 -7 -12 Z','none',0,fill)+
-    P('M7 -12 C26 -18 38 -6 38 12 C38 28 30 34 18 33 C9 32 6 26 6 14 C6 2 6 -6 7 -12 Z','none',0,fill); }
-  function brainI(fill,lineC){ var s='',b=[[-24,-6,15],[-10,-18,16],[8,-20,15],[24,-8,14],
-      [-18,10,14],[2,12,15],[20,9,13]],i;
-    for(i=0;i<b.length;i++) s+=circ(b[i][0],b[i][1],b[i][2],fill,'none',0);
-    return s+P('M0 -30 C-4 -14 4 -4 0 8 C-3 16 2 20 0 26',lineC||C.bg,3,'none')+
-      P('M-28 -12 C-20 -16 -16 -8 -22 -3 M26 -14 C19 -18 14 -10 20 -5 M-24 14 C-17 10 -12 16 -18 20 M24 13 C17 9 12 15 18 19',
-        lineC||C.bg,3,'none'); }
-  function kidneyI(fill,inner){ return P('M14 -34 C-12 -40 -32 -18 -32 2 C-32 24 -14 40 8 38 '+
-      'C24 36 30 24 24 12 C19 2 10 2 10 -6 C10 -14 20 -14 24 -22 C28 -30 22 -32 14 -34 Z','none',0,fill)+
-    P('M2 -18 C-8 -14 -12 -4 -10 4 C-8 14 -1 20 6 19 C12 18 13 11 9 6 C5 1 0 1 0 -5 C0 -11 6 -12 8 -16 C9 -19 6 -20 2 -18 Z',
-      'none',0,inner||C.card2); }
-  function dropI(fill){ return P('M0 -32 C10 -14 22 -2 22 12 C22 27 12 36 0 36 C-12 36 -22 27 -22 12 '+
-    'C-22 -2 -10 -14 0 -32 Z','none',0,fill)+
-    P('M-9 6 C-11 14 -8 22 -2 25','rgba(255,255,255,.6)',4,'none'); }
-  function boneI(fill){ return '<g transform="rotate(-38)">'+rect(-8,-30,16,60,8,fill,'none',0)+
-    circ(-10,-32,10,fill)+circ(10,-32,10,fill)+circ(-10,32,10,fill)+circ(10,32,10,fill)+'</g>'; }
-  function liverI(fill){ return P('M-38 -14 C-38 -28 -14 -32 8 -28 C28 -24 40 -16 38 -6 '+
-      'C36 4 18 6 4 10 C-8 14 -14 26 -26 24 C-38 22 -38 2 -38 -14 Z','none',0,fill)+
-    P('M-2 -28 C0 -14 -2 0 4 10',C.bg,3,'none')+ell(12,16,7,10,C.mint); }
-  function stomachI(fill){ return P('M-6 -34 C-6 -22 -20 -20 -24 -8 C-29 8 -18 30 2 32 '+
-    'C20 34 30 22 26 10 C23 1 14 2 10 -4 C6 -10 12 -16 10 -24 L8 -34 Z','none',0,fill); }
-  function shieldI(fill,mark){ return P('M0 -34 L28 -24 C28 6 20 24 0 36 C-20 24 -28 6 -28 -24 Z','none',0,fill)+
-    P('M0 -14 L0 14 M-14 0 L14 0',mark||C.bg,7,'none'); }
-  function thermoI(fill,bulb){ return rect(-8,-38,16,62,8,C.cream,C.line,2)+
-    rect(-3.5,-6,7,32,3.5,fill,'none',0)+circ(0,30,13,bulb||fill,C.line,2)+
-    ln(12,-30,19,-30,C.muted,2.5)+ln(12,-16,19,-16,C.muted,2.5)+ln(12,-2,19,-2,C.muted,2.5); }
-  function personI(fill){ return circ(0,-62,15,C.skin)+
-    P('M-15 -70 C-14 -84 14 -84 15 -70 C8 -76 -8 -76 -15 -70 Z','none',0,'#241332')+
-    P('M-19 -44 C-8 -50 8 -50 19 -44 L24 6 C24 12 16 13 14 7 L12 -6 L13 62 C13 70 3 70 2 62 L0 12 '+
-      'L-2 62 C-3 70 -13 70 -13 62 L-12 -6 L-14 7 C-16 13 -24 12 -24 6 Z','none',0,fill); }
+  /* ---- realistic clinical illustration (original, centred on 0,0) ----
+     Textbook-style volume, not clip art: anatomical proportions and
+     landmarks, natural tissue colours, gradients, specular highlights
+     and soft contact shadows. A neutral fill (the blank, pre-answer
+     versions) keeps the same true shape but in desaturated plum-grey,
+     so colour never carries an answer. These are SVG illustrations,
+     not photographs. */
+  function neut(f){ return !f||f===C.card3||f===C.card2||f===C.card||f===C.line; }
+  function shadow(cx,cy,rx){ return '<ellipse cx="'+cx+'" cy="'+cy+'" rx="'+rx+'" ry="'+(rx*0.16)+
+    '" fill="url(#hcShadow)"/>'; }
+  function gloss(d,w,op){ return P(d,'rgba(255,235,225,'+(op||.5)+')',w||3,'none'); }
+
+  /* Anatomical heart, anterior view: apex to the patient's left (the
+     viewer's right), aortic arch, pulmonary trunk, superior vena cava,
+     atrial appendages, fat in the atrioventricular groove, and the
+     coronary vessels on the surface. Never a valentine. */
+  function heartI(fill){ var n=neut(fill);
+    var body=n?'url(#hcNeutral)':'url(#hcHeart)', art=n?'#6d5a76':'#b8433c',
+        ven=n?'#5d5470':'#4d5f8f', fat=n?'rgba(200,180,200,.35)':'#e3c39a',
+        dark=n?'rgba(24,11,36,.5)':'rgba(84,18,22,.65)';
+    return shadow(0,42,34)+
+    /* great vessels behind */
+    P('M-24 -44 C-25 -32 -25 -24 -23 -16',ven,11,'none')+            /* SVC */
+    P('M-27 -44 C-28 -33 -28 -25 -26 -18','rgba(255,255,255,.28)',3,'none')+
+    P('M2 -18 C2 -34 8 -42 18 -42 C28 -42 31 -34 30 -22',art,12,'none')+ /* aortic arch */
+    P('M0 -20 C0 -35 6 -44 16 -45','rgba(255,220,205,.55)',3.5,'none')+
+    P('M10 -42 L9 -50 M18 -43 L18 -51 M26 -40 L29 -47',art,4.5,'none')+  /* arch branches */
+    P('M-4 -20 C-14 -28 -24 -30 -34 -28 M-2 -22 C6 -30 14 -32 22 -30',ven,8,'none')+ /* pulmonary aa. */
+    P('M-6 -8 C-8 -18 -6 -24 -2 -28',n?'#665873':'#5d6fa3',13,'none')+  /* pulmonary trunk */
+    /* ventricular mass */
+    P('M-33 -12 C-35 -26 -20 -31 -6 -27 L14 -25 C29 -22 37 -10 35 7 C33 23 29 34 23 41 '+
+      'C12 35 -6 33 -19 24 C-29 17 -32 3 -33 -12 Z',dark,1.2,body)+
+    /* right atrium (viewer left) and left atrial appendage */
+    P('M-33 -12 C-35 -26 -22 -31 -12 -28 C-16 -16 -15 -4 -18 6 C-26 4 -32 -2 -33 -12 Z',
+      'none',0,n?'rgba(24,11,36,.22)':'rgba(96,24,30,.45)')+
+    P('M14 -25 C24 -24 30 -19 31 -12 C24 -9 17 -11 13 -16 Z','none',0,
+      n?'rgba(24,11,36,.2)':'rgba(96,24,30,.4)')+
+    /* surface shading: light upper left, shade toward the apex */
+    P('M-28 14 C-18 28 2 34 20 39 C12 26 -2 18 -28 14 Z','none',0,'rgba(60,8,16,.28)')+
+    gloss('M-24 -18 C-16 -24 -4 -25 4 -22',5,.35)+
+    /* fat along the AV groove and interventricular sulcus */
+    P('M-30 -2 C-14 4 8 2 30 -6',fat,5,'none','opacity=".8"')+
+    P('M-2 0 C2 12 10 26 20 38',fat,4,'none','opacity=".75"')+
+    /* coronary arteries with branches */
+    P('M-2 0 C2 12 10 26 20 38',n?'#4a3a56':'#7e1f24',2.2,'none')+
+    P('M3 10 C-4 13 -10 18 -13 24 M8 20 C2 24 -2 28 -4 32 M5 13 C12 12 19 14 25 18 M12 26 C18 26 24 28 28 31',
+      n?'#4a3a56':'#8c2a2e',1.6,'none')+
+    P('M-28 -1 C-16 4 -6 3 2 0',n?'#4a3a56':'#7e1f24',2,'none')+
+    P('M-18 3 C-19 10 -18 16 -15 21 M-8 3 C-8 9 -6 14 -3 18',n?'#4a3a56':'#8c2a2e',1.4,'none'); }
+
+  /* Lungs: ringed trachea, carina and main bronchi, rounded apices,
+     concave diaphragmatic bases. Three lobes on the patient's right
+     (viewer left), two plus the cardiac notch on the left. */
+  function lungsI(fill,lineC){ var n=neut(fill);
+    var body=n?'url(#hcNeutral)':'url(#hcLung)', fiss=n?'rgba(24,11,36,.55)':'rgba(110,38,44,.55)',
+        air=n?'#7a6a86':'#d9b8a6', ring=n?'rgba(24,11,36,.5)':'rgba(120,80,70,.7)';
+    function lung(m){ /* m=-1 patient right, +1 patient left */
+      var d = m<0
+        ? 'M-8 -18 C-14 -30 -28 -32 -35 -22 C-41 -13 -41 8 -38 24 C-36 34 -28 38 -18 36 '+
+          'C-10 34 -7 28 -7 16 C-7 4 -7 -8 -8 -18 Z'
+        : 'M8 -18 C14 -30 28 -32 35 -22 C41 -13 41 8 38 24 C36 34 28 38 19 36 '+
+          'C14 35 13 30 15 25 C10 22 8 16 8 8 C8 -2 8 -10 8 -18 Z';
+      var s=P(d,fiss,1.2,body);
+      s+= m<0
+        ? P('M-38 2 C-28 0 -17 0 -8 3 M-36 30 C-28 16 -18 6 -8 -2',fiss,1.8,'none')
+        : P('M36 30 C28 14 18 2 9 -6',fiss,1.8,'none');
+      /* spongy pleural sheen and faint bronchial tree */
+      s+=gloss(m<0?'M-34 -14 C-36 0 -35 14 -32 24':'M34 -14 C36 0 35 14 32 24',4,.3)+
+        P((m<0?'M-10 -6 C-18 -4 -24 2 -28 10 M-12 2 C-18 8 -21 16 -22 26 M-14 -8 C-20 -12 -26 -14 -31 -14'
+              :'M10 -6 C18 -4 24 2 28 10 M12 2 C17 8 20 16 21 26 M14 -8 C20 -12 26 -14 31 -14'),
+          n?'rgba(220,200,220,.25)':'rgba(240,200,185,.4)',1.6,'none');
+      return s; }
+    var s=shadow(0,40,38)+lung(-1)+lung(1);
+    s+=P('M0 -46 L0 -18',air,10,'none')+
+       P('M0 -20 C-5 -14 -8 -10 -11 -4 M0 -20 C5 -14 8 -10 11 -4',air,6.5,'none');
+    for(var y=-44;y<-19;y+=4.5) s+=P('M-5 '+y+' C-2 '+(y+1.6)+' 2 '+(y+1.6)+' 5 '+y,ring,1.6,'none');
+    return s+P('M-3 -46 L-3 -20','rgba(255,255,255,.4)',2.4,'none'); }
+
+  /* Brain, lateral view: frontal pole left, folded gyri and sulci,
+     lateral sulcus, striated cerebellum and brainstem. */
+  function brainI(fill,lineC){ var n=neut(fill);
+    var body=n?'url(#hcNeutral)':'url(#hcBrain)', sul=n?'rgba(24,11,36,.55)':'rgba(116,62,66,.72)',
+        hi=n?'rgba(230,215,235,.3)':'rgba(255,224,210,.55)';
+    var s=shadow(0,40,36)+
+      P('M18 18 C20 28 19 36 16 42 L26 42 C27 34 28 26 30 18 Z',sul,1,body)+   /* brainstem */
+      P('M-38 -2 C-42 -22 -28 -38 -6 -40 C16 -42 36 -32 39 -14 C41 0 34 12 20 16 '+
+        'C2 21 -22 19 -32 12 C-37 8 -37 4 -38 -2 Z',sul,1.2,body)+
+      /* cerebellum with fine folia */
+      P('M14 16 C24 10 38 13 40 22 C42 32 32 38 21 36 C12 34 8 22 14 16 Z',sul,1.2,body);
+    [19,23,27,31].forEach(function(y){ s+=P('M13 '+y+' C21 '+(y-3)+' 32 '+(y-3)+' 39 '+y,sul,1.3,'none'); });
+    /* gyri: short meandering sulci, denser than any clip-art cloud */
+    var gyri=['M-34 -18 C-28 -24 -20 -22 -18 -16 C-16 -10 -22 -8 -26 -11',
+      'M-12 -34 C-6 -28 -12 -22 -6 -17 C0 -12 4 -18 2 -24',
+      'M8 -36 C14 -30 8 -25 14 -20 C20 -15 26 -20 24 -27',
+      'M28 -28 C34 -24 31 -16 36 -12','M-36 -4 C-29 -8 -24 -2 -27 4 C-29 9 -35 8 -37 4',
+      'M-18 -6 C-12 -11 -6 -6 -9 0 C-11 5 -5 8 -1 5','M4 -8 C10 -13 17 -9 15 -2 C13 4 20 6 24 2',
+      'M26 -6 C32 -9 36 -4 34 2','M-24 12 C-17 8 -12 13 -15 17','M-4 12 C3 8 8 13 5 17',
+      'M-30 -28 C-24 -31 -20 -27 -22 -22','M16 8 C22 5 27 9 25 13'];
+    gyri.forEach(function(d){ s+=P(d,sul,1.9,'none'); });
+    /* lateral sulcus, then sheen on the gyral crowns */
+    s+=P('M-30 6 C-12 0 8 0 26 6',sul,2.6,'none')+
+       P('M-30 -24 C-18 -34 4 -38 20 -34',hi,4,'none')+
+       P('M-36 -8 C-34 2 -30 8 -24 12',hi,3,'none');
+    return s; }
+
+  /* Kidney in coronal section: capsule, dark cortex, medullary
+     pyramids, minor calyces opening into the renal pelvis at the hilum. */
+  function kidneyI(fill,inner){ var n=neut(fill);
+    var cortex=n?'url(#hcNeutral)':'url(#hcKidney)', med=n?'#8a7694':'#c46a5e',
+        pel=n?'#cbb8cc':'#ecd9bd', dark=n?'rgba(24,11,36,.55)':'rgba(80,20,28,.7)';
+    var s=shadow(-2,42,30)+
+      P('M16 -36 C-10 -42 -32 -20 -33 1 C-34 24 -16 41 7 40 C22 39 29 28 24 14 '+
+        'C20 4 11 4 11 -4 C11 -12 20 -13 24 -21 C28 -30 24 -34 16 -36 Z',dark,1.2,cortex)+
+      P('M12 -29 C-8 -33 -25 -17 -26 1 C-27 19 -13 33 5 33 C16 33 21 26 18 16 '+
+        'C15 8 7 7 7 -3 C7 -12 15 -14 18 -20 C21 -26 18 -28 12 -29 Z','none',0,
+        n?'rgba(24,11,36,.18)':'#8e3a40');
+    /* pyramids fanning toward the pelvis */
+    [[-14,-24,2,-12],[-22,-8,0,-4],[-20,10,0,4],[-10,26,4,12],[6,-27,8,-13],[8,29,9,14]]
+    .forEach(function(q){
+      s+=P('M'+q[0]+' '+q[1]+' C'+(q[0]+7)+' '+(q[1]-4)+' '+(q[2]+4)+' '+(q[3]-5)+' '+q[2]+' '+q[3]+
+           ' C'+(q[2]-2)+' '+(q[3]+6)+' '+(q[0]+3)+' '+(q[1]+7)+' '+q[0]+' '+q[1]+' Z',
+           dark,.8,med); });
+    s+=P('M2 -12 C8 -8 10 -4 11 -1 M0 -4 L11 -1 M0 5 C5 4 8 2 11 1 M4 13 C7 9 9 5 11 2',
+         pel,4.5,'none')+
+       P('M11 -8 C17 -6 19 6 12 9 C8 4 8 -4 11 -8 Z','none',0,pel)+
+       gloss('M-27 -18 C-30 -4 -29 10 -24 20',4.5,.35);
+    return s; }
+
+  function dropI(fill){ var n=neut(fill);
+    var g=n?'url(#hcNeutral)':(/9fe8c9|a9b8ff/.test(fill)?'url(#hcDropCool)':'url(#hcDropRed)');
+    return shadow(0,38,18)+
+    P('M0 -36 C7 -20 20 -6 20 10 C20 26 11 36 0 36 C-11 36 -20 26 -20 10 C-20 -6 -7 -20 0 -36 Z',
+      'rgba(20,8,20,.45)',1,g)+
+    gloss('M-11 2 C-13 12 -10 22 -4 27',4,.65)+circ(8,24,3.4,'rgba(255,255,255,.5)'); }
+
+  /* Femur: head and neck, greater trochanter, shaft with a lit ridge,
+     medial and lateral condyles. */
+  function boneI(fill){ var n=neut(fill), b=n?'url(#hcNeutral)':'url(#hcBone)',
+        dark=n?'rgba(24,11,36,.5)':'rgba(122,96,72,.75)';
+    return shadow(2,42,24)+
+    P('M-6 -30 C-2 -24 2 -20 5 -14 L8 20 C13 20 17 24 16 31 C15 38 8 40 5 35 '+
+      'C3 39 -4 40 -7 35 C-10 29 -7 22 -3 20 L-6 -12 C-10 -14 -14 -18 -15 -24 '+
+      'C-22 -22 -27 -28 -24 -35 C-21 -42 -10 -41 -6 -30 Z',dark,1.2,b)+
+    P('M5 -34 C11 -36 15 -31 13 -24 C12 -19 8 -16 5 -14 C3 -20 3 -28 5 -34 Z',dark,1,b)+
+    P('M-1 -12 C1 0 2 10 3 20',dark,1.6,'none','opacity=".55"')+
+    gloss('M-4 -14 C-3 0 -2 10 -1 20',3.4,.7)+
+    P('M-22 -36 C-19 -39 -14 -39 -11 -36',dark,1.6,'none')+
+    P('M-6 30 C-2 27 3 27 6 31 M8 29 C11 27 14 28 15 31',dark,1.5,'none'); }
+
+  /* Liver, anterior: the big right lobe on the viewer's left, falciform
+     ligament, inferior vena cava above, gallbladder tucked under the
+     right lobe. */
+  function liverI(fill){ var n=neut(fill), b=n?'url(#hcNeutral)':'url(#hcLiver)',
+        dark=n?'rgba(24,11,36,.55)':'rgba(70,20,22,.75)';
+    return shadow(0,30,38)+
+    P('M-8 -30 L-8 -42',n?'#5d5470':'#4d5f8f',9,'none')+
+    P('M-42 -8 C-44 -24 -28 -32 -8 -31 C12 -30 30 -26 40 -16 C45 -10 42 -4 32 -1 '+
+      'C16 4 4 6 -4 12 C-12 18 -18 26 -28 25 C-38 24 -41 8 -42 -8 Z',dark,1.2,b)+
+    P('M6 -29 C7 -18 6 -6 2 6',dark,2,'none')+                        /* falciform */
+    P('M-38 -16 C-24 -26 2 -29 22 -24','rgba(255,215,195,.45)',5,'none')+
+    P('M-36 12 C-24 20 -10 18 0 10 C-8 22 -24 27 -34 22 Z','none',0,'rgba(60,12,16,.3)')+
+    /* gallbladder, green and pear-shaped, fundus below the edge */
+    P('M-16 8 C-10 6 -6 10 -7 18 C-8 28 -13 34 -18 33 C-24 32 -25 22 -22 14 C-20 10 -19 9 -16 8 Z',
+      n?dark:'rgba(30,60,38,.8)',1,n?'#7a6a86':'url(#hcGall)')+
+    gloss('M-19 14 C-20 20 -19 26 -16 30',2.6,.55); }
+
+  /* Stomach: oesophagus, fundus dome, greater curvature, antrum and
+     pylorus into the duodenum, rugae showing through the wall. */
+  function stomachI(fill){ var n=neut(fill), b=n?'url(#hcNeutral)':'url(#hcStomach)',
+        dark=n?'rgba(24,11,36,.5)':'rgba(122,58,60,.7)';
+    return shadow(0,40,30)+
+    P('M-8 -44 L-7 -28',n?'#7a6a86':'#d8a894',10,'none')+
+    P('M30 22 C38 20 42 14 41 6',n?'#7a6a86':'#d8a894',9,'none')+
+    P('M-12 -30 C-24 -34 -34 -24 -33 -10 C-32 8 -26 28 -10 36 C4 43 24 40 31 30 '+
+      'C36 22 30 14 20 13 C10 12 6 6 8 -4 C10 -14 8 -24 0 -28 C-4 -30 -8 -29 -12 -30 Z',
+      dark,1.2,b)+
+    P('M-24 -16 C-18 -4 -18 12 -12 26 M-13 -20 C-8 -6 -8 12 -2 30 M-2 -14 C2 -2 2 8 8 14 M8 22 C14 19 21 19 27 23',
+      dark,1.7,'none','opacity=".6"')+
+    gloss('M-28 -18 C-29 -4 -26 12 -20 22',4.5,.4); }
+
+  /* Lymph node in section with afferent vessels, instead of a shield. */
+  function shieldI(fill,mark){ var n=neut(fill), b=n?'url(#hcNeutral)':'url(#hcNode)',
+        dark=n?'rgba(24,11,36,.5)':'rgba(110,66,58,.7)', ves=n?'#7a6a86':'#9db98a';
+    var s=shadow(0,38,28)+
+      P('M-34 -30 C-24 -22 -18 -18 -12 -14 M30 -34 C24 -26 18 -20 12 -16 M-40 4 C-32 4 -28 4 -24 3',
+        ves,4.5,'none')+
+      P('M8 30 C10 38 14 42 20 45',ves,6,'none')+
+      P('M-26 -12 C-20 -26 6 -30 19 -20 C31 -11 31 10 20 21 C8 33 -14 32 -23 18 '+
+        'C-28 10 -29 -2 -26 -12 Z',dark,1.2,b);
+    [[-15,-12,7],[2,-17,6],[16,-8,6.5],[-18,5,6],[18,9,5.5],[-6,18,6]].forEach(function(q){
+      s+=circ(q[0],q[1],q[2],n?'rgba(24,11,36,.25)':'#e8c9a8',dark,.8)+
+         circ(q[0],q[1],q[2]*.45,n?'rgba(230,215,235,.35)':'#f6e3c2'); });
+    return s+P('M-6 -4 C2 -8 10 -4 10 4 C10 12 2 16 -4 12 C-10 8 -11 0 -6 -4 Z',
+      'none',0,n?'rgba(24,11,36,.2)':'rgba(160,96,80,.5)')+gloss('M-20 -14 C-12 -22 0 -25 10 -23',4,.4); }
+
+  /* Digital thermometer as it is actually held: metal probe tip, white
+     moulded body, grey-green LCD left blank (no digits to leak), button. */
+  function thermoI(fill,bulb){
+    return shadow(2,42,16)+'<g transform="rotate(14)">'+
+    P('M0 -46 L0 -30','url(#hcMetal)',5,'none')+circ(0,-46,3.4,'#c9ccd4','#7d828e',.8)+
+    P('M-4 -32 C-9 -26 -11 -18 -11 -8 L-11 30 C-11 39 -6 43 0 43 C6 43 11 39 11 30 '+
+      'L11 -8 C11 -18 9 -26 4 -32 Z','rgba(40,30,50,.55)',1.1,'url(#hcPlastic)')+
+    rect(-7.5,-16,15,24,3,'#9db3a4','#5d6a62',1.2)+
+    rect(-7.5,-16,15,7,3,'rgba(255,255,255,.35)','none',0)+
+    circ(0,20,6.5,'#3d4a63','#232c40',1.2)+circ(-2,17.5,2,'rgba(255,255,255,.5)')+
+    P('M-8 34 L8 34','rgba(90,80,100,.6)',1.6,'none')+
+    gloss('M-8 -10 L-8 28',3,.8)+'</g>'; }
+
+  /* Fingertip pulse oximeter: a real finger, hinged navy clip, dark
+     screen with a plethysmograph wave and no numbers. */
+  function oximeterI(){
+    return shadow(0,30,36)+
+    /* finger entering from the left, nail up */
+    P('M-44 2 C-30 -3 -14 -4 0 -3 L16 -2 C24 -1 28 3 28 9 C28 16 22 20 12 20 '+
+      'L-16 20 C-28 20 -38 18 -44 15 Z','rgba(90,50,35,.6)',1,'url(#hcSkin)')+
+    P('M-40 8 C-26 5 -10 5 2 6','rgba(255,225,205,.5)',3.5,'none')+
+    P('M-30 0 C-29 6 -29 12 -30 18 M-14 -2 C-13 5 -13 12 -14 19','rgba(110,64,42,.45)',1.6,'none')+
+    /* clip body over the fingertip */
+    P('M2 -26 C2 -33 8 -37 17 -37 L32 -37 C41 -37 45 -32 45 -24 L45 2 C45 8 40 11 33 11 '+
+      'L14 11 C6 11 2 7 2 -1 Z','rgba(10,12,26,.8)',1.2,'url(#hcDevice)')+
+    P('M4 14 L43 14 C44 24 40 29 31 29 L16 29 C8 29 4 24 4 14 Z','rgba(10,12,26,.8)',1.1,'#2b3550')+
+    rect(9,-31,29,26,4,'#0d1622','#05090f',1.4)+
+    P('M12 -12 C16 -12 17 -24 20 -24 C23 -24 23 -16 26 -14 C28 -13 29 -17 31 -17 C33 -17 34 -12 36 -12',
+      '#57e6c0',2.2,'none')+
+    circ(23.5,4,4.6,'#46536e','#1c2438',1.2)+
+    gloss('M7 -30 L7 4',3,.45); }
+
+  /* Stethoscope: ear tubes, Y tubing and a metal chestpiece. */
+  function stethI(){
+    return P('M-16 -40 C-20 -22 -14 -10 -2 -4 M16 -40 C20 -22 14 -10 2 -4','#aab0bc',4,'none')+
+    ell(-17,-42,5,7,'#2c2f38')+ell(17,-42,5,7,'#2c2f38')+
+    P('M0 -4 C-2 10 -10 16 -16 24 C-22 33 -16 42 -4 42 C6 42 12 38 18 32','#232733',6.5,'none')+
+    P('M-1 -2 C-3 9 -10 15 -15 23','rgba(255,255,255,.35)',2,'none')+
+    circ(26,28,14,'url(#hcMetal)','#6d7280',1.4)+circ(26,28,9.5,'#3a3f4c','#22262f',1)+
+    circ(26,28,5,'#596174')+gloss('M18 19 C21 16 26 15 30 17',2.6,.8); }
+
+  /* A person in scrubs at true proportions: about seven heads tall,
+     shoulders, elbows at the waist, hands at mid-thigh, knees and
+     ankles where they belong. fill is the scrub colour. */
+  function personI(fill){ var n=neut(fill), scrub=n?'#6d5a76':fill;
+    var s=shadow(0,76,26)+
+    /* trousers and shoes */
+    P('M-13 -6 L13 -6 L15 34 L13 68 L4 68 L0 22 L-4 68 L-13 68 L-15 34 Z',
+      'rgba(15,8,22,.6)',1,scrub)+
+    P('M-13 -6 L13 -6 L15 34 L13 68 L4 68 L0 22 L-4 68 L-13 68 L-15 34 Z','none',0,'rgba(10,6,26,.34)')+
+    P('M-9 2 C-9 22 -8 46 -8 66 M9 2 C9 22 8 46 8 66','rgba(10,6,26,.4)',1.5,'none')+
+    P('M-8 2 C-8 22 -7 46 -7 66','rgba(255,255,255,.22)',2.4,'none')+
+    P('M-14 68 L-3 68 C0 68 1 72 -1 74 L-15 74 C-17 72 -16 69 -14 68 Z','rgba(40,30,50,.6)',.9,'url(#hcPlastic)')+
+    P('M3 68 L14 68 C16 69 17 72 15 74 L1 74 C-1 72 0 68 3 68 Z','rgba(40,30,50,.6)',.9,'url(#hcPlastic)')+
+    /* arms: sleeves to the elbow, forearms and hands */
+    P('M-19 -50 C-24 -44 -25 -34 -24 -26 L-16 -24 C-15 -34 -15 -42 -14 -48 Z','rgba(15,8,22,.55)',1,scrub)+
+    P('M19 -50 C24 -44 25 -34 24 -26 L16 -24 C15 -34 15 -42 14 -48 Z','rgba(15,8,22,.55)',1,scrub)+
+    P('M-23 -26 L-17 -25 L-16 2 C-16 8 -13 11 -11 10 C-9 9 -10 4 -11 0 L-14 8 C-17 10 -20 7 -20 1 Z',
+      'rgba(90,50,35,.55)',.9,'url(#hcSkin)')+
+    P('M23 -26 L17 -25 L16 2 C16 8 13 11 11 10 C9 9 10 4 11 0 L14 8 C17 10 20 7 20 1 Z',
+      'rgba(90,50,35,.55)',.9,'url(#hcSkin)')+
+    /* scrub top with V-neck, chest pocket, side vents and folds */
+    P('M-18 -52 C-10 -56 10 -56 18 -52 L16 -22 L15 -2 C6 1 -6 1 -15 -2 L-16 -22 Z',
+      'rgba(15,8,22,.6)',1,scrub)+
+    P('M8 -55 C13 -54 16 -53 18 -52 L16 -22 L15 -2 C11 -1 7 0 4 0 C7 -18 8 -38 8 -55 Z',
+      'none',0,'rgba(10,6,26,.26)')+
+    P('M-15 -50 C-13 -34 -13 -18 -13 -4','rgba(255,255,255,.24)',3,'none')+
+    P('M-7 -55 L0 -42 L7 -55 C3 -57 -3 -57 -7 -55 Z','none',0,'url(#hcSkin)')+
+    P('M-7 -55 L0 -42 L7 -55','rgba(10,6,26,.65)',2.4,'none')+
+    rect(6,-34,8,9,1.5,'rgba(10,6,26,.2)','rgba(10,6,26,.45)',1)+
+    P('M-12 -18 C-6 -15 6 -15 12 -18 M-11 -8 C-5 -6 5 -6 11 -8','rgba(10,6,26,.28)',1.4,'none')+
+    /* neck, head, ears, short hair, quiet real features */
+    rect(-4.5,-62,9,9,3,'url(#hcSkin)','none',0)+
+    ell(-10,-68,2.4,4,'url(#hcSkin)')+ell(10,-68,2.4,4,'url(#hcSkin)')+
+    P('M-10 -72 C-10 -82 -5 -86 0 -86 C5 -86 10 -82 10 -72 C10 -63 6 -57 0 -57 '+
+      'C-6 -57 -10 -63 -10 -72 Z','rgba(90,50,35,.5)',.9,'url(#hcSkin)')+
+    P('M-10 -73 C-11 -84 -5 -88 0 -88 C6 -88 11 -84 10 -73 C8 -79 4 -81 0 -81 '+
+      'C-5 -81 -8 -79 -10 -73 Z','none',0,'#1d1410')+
+    P('M-7 -72 C-5 -73 -3 -73 -1.5 -72 M1.5 -72 C3 -73 5 -73 7 -72','#241610',1.3,'none')+
+    ell(-4.2,-69.5,1.7,1.1,'#fff6ee')+ell(4.2,-69.5,1.7,1.1,'#fff6ee')+
+    circ(-4.2,-69.5,.95,'#2a180e')+circ(4.2,-69.5,.95,'#2a180e')+
+    P('M0 -69 C1 -66 1 -64.5 -.5 -63.5','rgba(110,64,42,.7)',1.2,'none')+
+    P('M-3 -60.5 C-1 -59.6 1 -59.6 3 -60.5','#7c4638',1.7,'none');
+    return s; }
+
   function ecg(x,y,w,color,amp){ amp=amp||22; var u=w/100;
     return P('M'+x+' '+y+' L'+(x+18*u)+' '+y+' L'+(x+24*u)+' '+(y-amp*0.35)+' L'+(x+30*u)+' '+y+
       ' L'+(x+38*u)+' '+(y+6)+' L'+(x+46*u)+' '+(y-amp)+' L'+(x+54*u)+' '+(y+9)+
@@ -118,18 +400,139 @@
   function wave(x,y,w,color,amp){ amp=amp||12;
     return P('M'+x+' '+y+' C'+(x+w*0.15)+' '+(y-amp)+' '+(x+w*0.35)+' '+(y-amp)+' '+(x+w*0.5)+' '+y+
       ' C'+(x+w*0.65)+' '+(y+amp)+' '+(x+w*0.85)+' '+(y+amp)+' '+(x+w)+' '+y,color,3,'none'); }
-  function tubeI(cap,liquid){ return rect(-13,-18,26,58,12,'rgba(253,242,246,.88)',C.line,2)+
-    rect(-9,6,18,30,8,liquid,'none',0)+rect(-15,-38,30,22,6,cap,'none',0)+
-    ln(-5,-12,-5,30,'rgba(255,255,255,.65)',3); }
-  function pillI(a,b){ return '<g transform="rotate(-32)">'+rect(-34,-13,68,26,13,a,'none',0)+
-    P('M0 -13 L34 -13 C41 -13 41 13 34 13 L0 13 Z','none',0,b)+ln(0,-13,0,13,C.bg,2.5)+'</g>'; }
-  function jugI(fill){ return P('M-12 -38 L12 -38 L12 -26 C24 -18 28 -6 28 8 L28 30 C28 38 20 40 12 40 '+
-      'L-12 40 C-20 40 -28 38 -28 30 L-28 8 C-28 -6 -24 -18 -12 -26 Z','rgba(253,242,246,.85)',2.5,'rgba(253,242,246,.16)')+
-    P('M-24 2 C-10 -4 10 8 24 2 L24 30 C24 36 18 37 10 37 L-10 37 C-18 37 -24 36 -24 30 Z','none',0,fill)+
-    rect(-14,-46,28,9,4,C.rose,'none',0); }
-  function scaleI(face){ return rect(-38,6,76,30,10,C.card3,C.line,2)+
-    circ(0,-8,26,face||C.cream,C.line,2.5)+
-    dots([[-17,-18],[0,-26],[17,-18],[-20,-2],[20,-2]],2.4,C.muted)+circ(0,-8,4,C.dark); }
+
+  /* Evacuated blood tube: ridged cap, glass wall, paper label, liquid
+     with a meniscus and a settled cell layer. */
+  function tubeI(cap,liquid){ var n=neut(cap)&&neut(liquid);
+    var s=shadow(0,44,15)+
+    P('M-11 -20 L11 -20 L11 30 C11 39 6 43 0 43 C-6 43 -11 39 -11 30 Z',
+      'rgba(210,225,235,.75)',1.4,'url(#hcGlass)');
+    if(!n) s+=P('M-9 8 C-4 5 4 5 9 8 L9 30 C9 37 5 41 0 41 C-5 41 -9 37 -9 30 Z','none',0,
+                 /ffc4a3/.test(liquid)?'#d99a4e':'#7e1c26')+
+              P('M-9 24 L9 24 L9 30 C9 37 5 41 0 41 C-5 41 -9 37 -9 30 Z','none',0,'rgba(50,6,12,.55)');
+    s+=rect(-11,-8,15,30,1.5,'rgba(246,242,236,.94)','rgba(90,80,90,.5)',.8)+
+       P('M-8 -2 L1 -2 M-8 4 L1 4 M-8 10 L-2 10','rgba(90,90,110,.65)',1.7,'none')+
+       P('M-8 16 L-8 20 M-5 16 L-5 20 M-2.5 16 L-2.5 20 M0 16 L0 20','#3a3a46',1.4,'none')+
+       rect(-13,-40,26,21,4,n?'#6d5a76':cap,'rgba(20,10,26,.6)',1.1);
+    for(var x=-10;x<=10;x+=3.3) s+=ln(x,-38,x,-21,'rgba(0,0,0,.28)',1.5);
+    return s+gloss('M7 -16 L7 32',3,.75)+P('M-13 -40 L13 -40','rgba(255,255,255,.45)',2.4,'none'); }
+
+  /* Capsule with a seam, gloss and a scored tablet beside it. */
+  function pillI(a,b){
+    return shadow(0,26,34)+
+    '<g transform="rotate(-24)">'+
+    P('M-36 -11 L0 -11 L0 11 L-36 11 C-44 11 -48 6 -48 0 C-48 -6 -44 -11 -36 -11 Z',
+      'rgba(20,10,26,.5)',1,a)+
+    P('M0 -12 L34 -12 C42 -12 46 -7 46 0 C46 7 42 12 34 12 L0 12 Z','rgba(20,10,26,.5)',1,b)+
+    P('M-42 -5 C-24 -9 16 -9 38 -5','rgba(255,255,255,.75)',4.5,'none')+
+    P('M-40 7 C-20 11 18 11 40 6','rgba(20,8,26,.3)',4,'none')+
+    ln(0,-12,0,12,'rgba(20,10,26,.45)',2)+'</g>'+
+    ell(24,26,17,8,'#4a3358')+ell(24,22,17,8.5,'url(#hcPlastic)','rgba(80,70,90,.6)',1)+
+    P('M10 22 L38 22','rgba(110,100,120,.75)',1.8,'none'); }
+
+  /* Graduated measuring jug: spout, handle, moulded ticks, no digits. */
+  function jugI(fill){ var s=shadow(0,44,30)+
+    P('M26 -22 C42 -20 46 -6 42 6 C39 16 32 20 27 20','rgba(200,218,230,.85)',5,'none')+
+    P('M-30 -34 L-20 -28 L24 -28 L28 34 C28 41 22 44 14 44 L-14 44 C-22 44 -26 41 -26 34 Z',
+      'rgba(205,224,238,.9)',1.8,'url(#hcGlass)')+
+    P('M-24 4 C-12 0 8 8 26 3 L27 34 C27 39 21 42 13 42 L-13 42 C-20 42 -24 39 -24 33 Z',
+      'none',0,'rgba(92,140,190,.62)')+
+    P('M-24 4 C-12 0 8 8 26 3','rgba(220,240,255,.85)',2.2,'none');
+    for(var i=0;i<6;i++){ var y=-18+i*10; s+=ln(12,y,i%2?20:24,y,'rgba(225,238,248,.85)',1.8); }
+    return s+gloss('M-20 -22 L-19 30',3.6,.65); }
+
+  /* Digital floor scale in perspective, display left blank. */
+  function scaleI(face){
+    return shadow(0,36,42)+
+    P('M-34 -18 L34 -18 L46 24 C47 30 42 34 34 34 L-34 34 C-42 34 -47 30 -46 24 Z',
+      'rgba(18,12,30,.7)',1.2,'#39415a')+
+    P('M-34 -22 L34 -22 L45 20 C46 26 41 30 34 30 L-34 30 C-41 30 -46 26 -45 20 Z',
+      'rgba(18,12,30,.6)',1,'url(#hcDevice)')+
+    rect(-15,-18,30,12,3,'#9db3a4','#10161f',1.4)+
+    rect(-15,-18,30,4,2,'rgba(255,255,255,.35)','none',0)+
+    P('M-30 2 L-8 2 L-7 24 L-34 24 Z M8 2 L30 2 L34 24 L7 24 Z','none',0,'rgba(200,215,235,.16)')+
+    P('M-34 -20 L30 -20','rgba(255,255,255,.4)',2.6,'none'); }
+
+  /* Thyroid wrapped on the ringed trachea, for the endocrine card. */
+  function thyroidI(n){ var b=n?'url(#hcNeutral)':'url(#hcNode)',
+        dark=n?'rgba(24,11,36,.5)':'rgba(116,52,52,.75)', s=shadow(0,40,26)+
+      P('M0 -46 L0 42',n?'#7a6a86':'#d9b8a6',15,'none');
+    for(var y=-44;y<42;y+=6) s+=P('M-7.5 '+y+' C-3 '+(y+2.4)+' 3 '+(y+2.4)+' 7.5 '+y,
+      n?'rgba(24,11,36,.5)':'rgba(120,80,70,.75)',1.8,'none');
+    return s+
+      P('M-5 -22 C-20 -28 -30 -14 -28 4 C-26 22 -16 34 -8 32 C-2 30 -2 18 -3 4 C-4 -8 -4 -16 -5 -22 Z',dark,1.2,b)+
+      P('M5 -22 C20 -28 30 -14 28 4 C26 22 16 34 8 32 C2 30 2 18 3 4 C4 -8 4 -16 5 -22 Z',dark,1.2,b)+
+      P('M-6 10 C0 7 0 7 6 10 L6 20 C0 17 0 17 -6 20 Z',dark,1,b)+
+      gloss('M-22 -12 C-24 0 -22 14 -17 24',3.6,.4)+gloss('M22 -12 C24 0 22 14 17 24',3,.3); }
+
+  /* Skeletal muscle: tendon, fusiform belly, fascicles along its length. */
+  function muscleI(n){ var b=n?'url(#hcNeutral)':'url(#hcMuscle)',
+        dark=n?'rgba(24,11,36,.55)':'rgba(92,22,28,.75)';
+    var s=shadow(0,34,36)+
+      P('M-46 6 C-38 2 -32 0 -26 -1 M46 10 C38 8 32 7 27 6',n?'#8a7694':'#e6d6c2',5,'none')+
+      P('M-30 0 C-18 -20 8 -26 24 -14 C34 -6 34 8 24 16 C8 28 -18 24 -30 8 C-34 3 -34 4 -30 0 Z',
+        dark,1.2,b);
+    [-14,-7,0,7,14].forEach(function(o){
+      s+=P('M-28 '+(4+o*.25)+' C-10 '+(o-2)+' 12 '+(o+2)+' 28 '+(5+o*.3),dark,1.5,'none','opacity=".6"'); });
+    return s+gloss('M-20 -12 C-6 -20 10 -20 20 -14',4.5,.4); }
+
+  /* Skin in section: epidermis, dermis, hair shaft and follicle, sebaceous
+     gland, sweat coil, vessel and subcutaneous fat. */
+  function skinI(n){ var s='';
+    s+=rect(-40,-30,80,10,2,n?'#8a7694':'#c98a68','none',0)+
+       rect(-40,-20,80,34,0,n?'#6d5a76':'#e0aa8c','none',0)+
+       rect(-40,14,80,20,2,n?'#5a4766':'#e8c46a','none',0);
+    [[-30,24,9],[-10,27,10],[12,24,9],[31,27,8]].forEach(function(q){
+      s+=ell(q[0],q[1],q[2],7,n?'rgba(24,11,36,.25)':'#f2d284',n?'none':'rgba(170,130,50,.7)',1); });
+    s+=P('M-40 -20 C-28 -25 -20 -16 -10 -20 C0 -24 8 -16 18 -20 C27 -23 34 -18 40 -20',
+         n?'rgba(24,11,36,.5)':'rgba(140,80,58,.8)',2,'none')+
+       /* hair, follicle and sebaceous gland */
+       P('M-14 -48 C-16 -34 -15 -18 -10 2','#241610',3.4,'none')+
+       P('M-16 -12 C-10 -14 -6 -6 -7 4 C-8 12 -13 15 -16 11 C-19 6 -19 -6 -16 -12 Z',
+         n?'rgba(24,11,36,.5)':'rgba(130,74,58,.8)',1,n?'#7a6a86':'#d1916f')+
+       ell(2,-6,8,11,n?'#7a6a86':'#eccd8e',n?'none':'rgba(170,130,60,.8)',1)+
+       /* sweat gland coil and duct, a capillary loop */
+       P('M24 -28 C20 -16 30 -12 24 -4',n?'#cbb8cc':'#b06a5e',2.4,'none')+
+       P('M16 8 C22 2 32 4 32 10 C32 17 20 18 18 12 C16 7 24 5 27 9',
+         n?'#cbb8cc':'#a85a52',3.4,'none')+
+       P('M-34 12 C-28 4 -34 -4 -30 -14 M-26 12 C-24 4 -28 -4 -26 -13',
+         n?'#5d5470':'#a8323a',2.6,'none');
+    return s+rect(-40,-30,80,64,3,'none','rgba(20,10,26,.55)',1.2); }
+
+  /* Pancreas: head in the duodenal curve, lobulated body and tail. */
+  function pancreasI(n){ var b=n?'url(#hcNeutral)':'url(#hcStomach)',
+        dark=n?'rgba(24,11,36,.5)':'rgba(132,78,58,.75)';
+    var s=shadow(0,34,38)+
+      P('M-30 -26 C-44 -18 -46 8 -36 22 C-28 33 -16 34 -8 28',n?'#7a6a86':'#d8a894',10,'none')+
+      P('M-34 6 C-36 -8 -24 -16 -12 -12 C4 -7 18 -16 32 -20 C42 -23 47 -16 42 -9 '+
+        'C34 1 16 2 2 8 C-10 13 -14 24 -24 23 C-32 22 -33 15 -34 6 Z',dark,1.2,b);
+    [[-24,0],[-12,-4],[0,-2],[13,-7],[26,-12],[-18,12],[-2,9],[14,3]].forEach(function(q){
+      s+=P('M'+(q[0]-6)+' '+q[1]+' C'+(q[0]-2)+' '+(q[1]-5)+' '+(q[0]+5)+' '+(q[1]-4)+' '+(q[0]+7)+' '+q[1],
+           dark,1.3,'none','opacity=".6"'); });
+    return s+gloss('M-26 -8 C-10 -13 12 -16 30 -19',3.6,.45); }
+
+  /* Ovum with its zona and corona, and spermatozoa at true relative
+     scale of shape if not of size. */
+  function reproI(n){ var s=shadow(-6,36,30);
+    for(var i=0;i<26;i++){ var a=i/26*Math.PI*2;
+      s+=circ(-10+Math.cos(a)*27,Math.sin(a)*27,4.6,n?'#7a6a86':'#d99a7e',
+              n?'none':'rgba(130,74,58,.6)',.7); }
+    s+=circ(-10,0,24,n?'url(#hcNeutral)':'url(#hcStomach)',n?'rgba(24,11,36,.5)':'rgba(140,80,62,.8)',2.4)+
+       circ(-16,-4,8,n?'rgba(24,11,36,.3)':'rgba(170,96,80,.55)')+
+       gloss('M-26 -14 C-20 -20 -12 -22 -5 -21',4,.5);
+    [[34,-22,28],[40,6,34],[30,30,24]].forEach(function(q){
+      s+=ell(q[0],q[1],6.5,4,n?'#cbb8cc':'#e8c4ae',n?'none':'rgba(130,80,64,.7)',.9)+
+         P('M'+(q[0]+6)+' '+q[1]+' C'+(q[0]+14)+' '+(q[1]-7)+' '+(q[0]+20)+' '+(q[1]+6)+' '+
+           (q[0]+q[2]*.7)+' '+(q[1]-3),n?'#cbb8cc':'#d8a894',2.2,'none'); });
+    return s; }
+
+  /* One red cell: biconcave disc, pale centre, lit rim. */
+  function rbcI(x,y,r,n,rot){
+    return '<g transform="translate('+x+' '+y+') rotate('+(rot||0)+')">'+
+      ell(0,0,r,r*.82,n?'url(#hcNeutral)':'url(#hcRBC)','rgba(70,10,16,.65)',1)+
+      ell(0,0,r*.46,r*.34,n?'rgba(24,11,36,.3)':'rgba(232,150,130,.85)')+
+      P('M'+(-r*.7)+' '+(-r*.45)+' C'+(-r*.3)+' '+(-r*.78)+' '+(r*.2)+' '+(-r*.8)+' '+(r*.55)+' '+(-r*.6),
+        'rgba(255,215,200,.7)',2.2,'none')+'</g>'; }
 
   var diagrams = {};
 
@@ -137,7 +540,7 @@
   diagrams.vitals = {
     title:'Vital signs at a glance',
     alt:'Four monitor cards: resting heart rate 60 to 100 a minute, breathing 12 to 18 a minute (some sources teach 12 to 20), temperature about 98.6 degrees Fahrenheit with fever at 100.4 or higher, and oxygen saturation 95 to 100 percent.',
-    blankAlt:'Unlabelled monitor cards with a heart, lungs, thermometer and oxygen drop.',
+    blankAlt:'Unlabelled monitor cards with an anatomical heart, lungs, a digital thermometer and a fingertip pulse oximeter.',
     caption:'Usual resting adult ranges. Athletes can run lower, oximeters can read a few points off, and a trend plus symptoms often matter more than one number.',
     svg:function(L){
       var s=open(), cells=[
@@ -147,7 +550,7 @@
          name:'Breathing', val:'12–18 / min', note:'some teach 12–20'},
         {x:22,y:188,a:C.peach, icon:G(74,242,0.9,thermoI(C.roseDeep)), trace:wave(44,314,184,C.peach,7),
          name:'Temperature', val:'~98.6°F · 37°C', note:'fever ≥ 100.4°F'},
-        {x:270,y:188,a:C.mint, icon:G(322,242,0.95,dropI(C.mint)), trace:ecg(292,316,184,C.mint,13),
+        {x:270,y:188,a:C.mint, icon:G(324,246,0.92,oximeterI()), trace:ecg(292,316,184,C.mint,13),
          name:'Oxygen (SpO₂)', val:'95–100%', note:'healthy, sea level'}], i, c;
       for(i=0;i<cells.length;i++){ c=cells[i];
         s+=card(c.x,c.y,228,150,c.a)+c.icon+c.trace;
@@ -168,20 +571,47 @@
     caption:'Adult categories in millimeters of mercury (mm Hg). Severe readings need prompt clinical attention, especially with chest pain, weakness or vision change; symptoms matter alongside the number.',
     svg:function(L){
       var s=open();
-      /* arm, cuff and gauge */
-      s+=circ(96,64,40,C.cream,C.line,3)+
-        dots([[66,44],[82,34],[110,34],[126,44],[62,66],[130,66]],2.6,C.muted)+
-        P('M112 96 C140 130 138 158 122 182',C.muted,3.5,'none')+
-        rect(68,112,56,150,28,C.skin,'none',0)+
-        rect(68,112,56,34,16,C.peri,'none',0)+
-        ell(96,268,22,16,C.skin)+
-        rect(56,158,80,82,14,C.rose,'none',0)+rect(56,158,80,82,14,'none','#c95f7c',2)+
-        ln(56,185,136,185,'rgba(42,16,48,.35)',3)+ln(56,213,136,213,'rgba(42,16,48,.35)',3)+
-        rect(118,182,26,34,6,C.dark,'none',0);
-      if(L) s+=ln(96,64,118,42,C.roseDeep,4)+circ(96,64,5,C.dark)+
-        T(96,308,'systolic = squeeze',{size:13,fill:C.ink,weight:800})+
-        T(96,328,'diastolic = relax',{size:13,fill:C.muted,weight:700});
-      else s+=circ(96,64,5,C.dark);
+      /* A real aneroid sphygmomanometer: white dial with tick marks
+         (needle only once labelled, digits never), rubber tubing, a
+         navy fabric cuff with hook-and-loop panel on the upper arm,
+         inflation bulb and valve, stethoscope chestpiece in the
+         antecubital fossa. */
+      s+=P('M118 92 C146 116 142 146 128 172 M66 240 C48 224 46 200 58 182','#232733',5.5,'none')+
+        P('M118 92 C146 116 142 146 128 172','rgba(255,255,255,.3)',1.8,'none')+
+        /* arm: sleeve, upper arm, elbow, forearm and hand */
+        P('M70 104 C82 98 110 98 122 104 L124 132 L68 132 Z','rgba(15,8,22,.6)',1,'#4a6a8a')+
+        P('M72 128 L120 128 L118 222 C117 240 112 254 106 264 L106 282 C106 292 100 297 94 297 '+
+          'C86 297 82 291 83 282 L84 266 C78 254 74 240 73 222 Z','rgba(90,50,35,.6)',1,'url(#hcSkin)')+
+        P('M89 282 L89 294 M96 283 L96 296 M102 282 L102 293','rgba(110,64,42,.6)',1.7,'none')+
+        P('M84 268 C78 272 77 280 82 284','rgba(90,50,35,.6)',1.4,'url(#hcSkin)')+
+        P('M80 218 C80 242 82 262 86 276','rgba(255,225,205,.45)',4,'none')+
+        P('M84 288 C86 282 90 280 94 282 M80 220 C90 216 104 216 114 221','rgba(110,64,42,.55)',1.8,'none')+
+        /* cuff, wrapped, with seams and the hook-and-loop strip */
+        P('M62 144 C62 138 68 135 76 135 L116 135 C126 135 130 139 130 146 L130 198 '+
+          'C130 206 124 210 114 210 L76 210 C67 210 62 206 62 199 Z','rgba(8,10,24,.85)',1.3,'url(#hcCuff)')+
+        rect(96,140,26,65,4,'rgba(190,205,230,.28)','rgba(10,14,30,.6)',1)+
+        P('M66 144 L66 202 M126 144 L126 202','rgba(220,232,250,.55)',1.6,'none','stroke-dasharray="4 4"')+
+        P('M62 154 C84 148 108 148 130 154 M62 194 C84 200 108 200 130 194','rgba(6,8,20,.5)',2.4,'none')+
+        P('M72 140 C70 164 70 186 73 206','rgba(255,255,255,.3)',5,'none')+
+        /* inflation bulb with metal valve */
+        ell(52,262,15,21,'#262b38','rgba(5,6,14,.9)',1.2)+
+        P('M44 248 C42 258 43 270 47 278','rgba(255,255,255,.4)',4,'none')+
+        rect(60,232,9,16,3,'url(#hcMetal)','#6d7280',1)+circ(74,240,6,'url(#hcMetal)','#6d7280',1.1)+
+        /* stethoscope chestpiece under the cuff edge */
+        P('M128 224 C148 238 152 264 142 292','#232733',5,'none')+
+        circ(122,222,14,'url(#hcMetal)','#6d7280',1.4)+circ(122,222,9.5,'#3a3f4c','#22262f',1)+
+        circ(122,222,5,'#596174')+
+        /* aneroid dial: bezel, glass, ticks, hub */
+        circ(96,62,44,'url(#hcMetal)','#5d6372',1.6)+circ(96,62,38,'#f4f1ea','#8a8f9c',1.2);
+      for(var ti=0;ti<=30;ti++){ var ta=(135+ti*9)*Math.PI/180, tl=ti%5?4.5:8;
+        s+=ln((96+Math.cos(ta)*(36-tl)).toFixed(1),(62+Math.sin(ta)*(36-tl)).toFixed(1),
+              (96+Math.cos(ta)*36).toFixed(1),(62+Math.sin(ta)*36).toFixed(1),
+              ti%5?'#7a7f8c':'#2c3040',ti%5?1.2:2.2); }
+      s+=P('M68 38 C78 30 94 27 106 31','rgba(255,255,255,.85)',6,'none');
+      if(L) s+=ln(96,62,120,40,'#b02a32',3.6)+circ(96,62,5.5,'#2c3040','#12151f',1)+
+        T(96,318,'systolic = squeeze',{size:13,fill:C.ink,weight:800})+
+        T(96,338,'diastolic = relax',{size:13,fill:C.muted,weight:700});
+      else s+=circ(96,62,5.5,'#2c3040','#12151f',1);
       var rows=[
         ['Normal','under 120 / 80',C.mint],
         ['Elevated','120–129 and under 80',C.peach],
@@ -207,10 +637,10 @@
     svg:function(L){
       var s=open();
       s+=circ(150,116,92,C.card,'none',0)+circ(150,116,92,'none',C.line,1.5)+
-        G(138,112,1.05,personI(C.peri))+
+        G(138,108,1.02,personI('#4a6a8a'))+
         ln(198,34,198,196,C.muted,3);
       var i; for(i=0;i<=8;i++) s+=ln(198,34+i*20.25,198+(i%2?8:13),34+i*20.25,C.muted,2.5);
-      s+=rect(92,196,96,16,8,C.card3,C.line,2)+circ(140,204,5,C.rose);
+      s+=G(140,198,0.72,scaleI());
       if(L) s+=card(272,40,216,132,C.peach)+
         T(380,78,'BMI = kg ÷ m²',{size:21,weight:900})+
         T(380,108,'weight for height',{size:14,fill:C.muted,weight:700})+
@@ -250,21 +680,19 @@
         [heartI(C.rose),'Cardiovascular','moves blood'],
         [lungsI(C.peri),'Respiratory','O₂ in, CO₂ out'],
         [brainI(C.rose,C.bg),'Nervous','fast signals'],
-        [dots([[-18,-14],[14,-20],[0,2],[-20,16],[20,14]],9,C.peach),'Endocrine','hormones'],
+        [thyroidI(false),'Endocrine','hormones'],
         [stomachI(C.peach),'Digestive','absorbs nutrients'],
         [kidneyI(C.roseDeep,C.card2),'Urinary','filters, makes urine'],
         [boneI(C.cream),'Skeletal','support, marrow'],
-        [P('M-30 26 C-34 -2 -18 -26 4 -30 C24 -33 34 -18 30 -2 C26 12 10 14 2 22 C-6 30 -26 36 -30 26 Z','none',0,C.roseDeep)+
-         P('M-18 18 C-10 2 2 -12 20 -16',C.bg,3,'none'),'Muscular','movement, heat'],
-        [rect(-32,-24,64,13,6,C.peach,'none',0)+rect(-32,-7,64,13,6,C.rose,'none',0)+
-         rect(-32,10,64,13,6,C.card3,'none',0),'Integumentary','skin barrier'],
+        [muscleI(false),'Muscular','movement, heat'],
+        [skinI(false),'Integumentary','skin barrier'],
         [shieldI(C.mint),'Lymphatic + immune','fluid + defense'],
-        [circ(-14,0,17,C.peri)+circ(16,-4,13,C.rose)+circ(12,16,8,C.peach),'Reproductive','gametes, hormones'],
-        [personI(C.mint),'11 systems','one body']];
+        [reproI(false),'Reproductive','gametes, hormones'],
+        [personI('#3f7a6e'),'11 systems','one body']];
       var i,x,y;
       for(i=0;i<12;i++){ x=16+(i%3)*166; y=12+Math.floor(i/3)*87;
         s+=card(x,y,156,80,[C.rose,C.peri,C.mint,C.peach][i%4])+
-          G(x+78,y+(L?24:40),i===11?0.34:0.52,items[i][0]);
+          G(x+78,y+(i===11?(L?30:42):(L?24:40)),i===11?0.30:0.52,items[i][0]);
         if(L) s+=T(x+78,y+58,items[i][1],{size:13.5,weight:900})+
           T(x+78,y+75,items[i][2],{size:13,fill:C.muted,weight:650});
       }
@@ -280,30 +708,52 @@
     caption:'Right side to the lungs, left side to the body. Pulmonary arteries and veins are the oxygen exception: arteries carry blood away from the heart, veins bring it back.',
     svg:function(L){
       var s=open();
-      var deoxy=L?'#46507f':C.card2, oxy=L?'#7a3a55':C.card2,
-          vIn=L?C.vein:C.card3, vOut=L?C.blood:C.card3;
-      /* vessels */
-      s+=P('M202 34 L202 108',vIn,19,'none')+                     /* vena cava */
-        P('M238 104 C238 66 214 58 196 44 M238 78 C258 60 282 58 298 46',vIn,14,'none')+ /* pulmonary a. */
-        P('M306 108 C306 78 322 64 340 52',vOut,12,'none')+       /* pulmonary veins */
-        P('M286 104 C286 52 306 34 330 36 C356 38 362 62 360 104',vOut,17,'none'); /* aorta */
-      /* chambers, clipped to the heart outline */
-      s+='<defs><clipPath id="hf-heart"><path d="M176 118 C176 94 212 86 260 93 C308 86 344 94 344 120 '+
-        'C344 192 324 246 274 282 C262 290 250 288 236 278 C198 246 176 188 176 118 Z"/></clipPath></defs>'+
-        '<g clip-path="url(#hf-heart)">'+
-        rect(170,84,90,86,0,deoxy,'none',0)+rect(260,84,90,86,0,oxy,'none',0)+
-        rect(170,170,90,126,0,L?'#3c4472':C.card,'none',0)+
-        rect(260,170,90,126,0,L?'#6b3249':C.card,'none',0)+
-        (L?P('M340 150 C342 214 322 262 276 290',C.rose,13,'none'):'')+
-        '</g>'+
+      /* Sectioned heart: real myocardium around four chambers, vessel
+         walls with lumens, valve leaflets. Blank, the walls are a
+         uniform neutral thickness and the blood has no oxygen colour,
+         so neither the thickest wall nor the circuit is given away;
+         labelled, the left ventricle carries its true thick wall. */
+      var deoxy=L?'#3c4a78':'#463257', oxy=L?'#8e2f36':'#463257',
+          deoxy2=L?'#323e66':'#3c2a4c', oxy2=L?'#7c2830':'#3c2a4c',
+          wall=L?'url(#hcMuscle)':'url(#hcNeutral)',
+          vIn=L?'#4d5f8f':'#5d4c6e', vOut=L?'#b8433c':'#5d4c6e',
+          leaf=L?'#ecd9bd':'#a892b4';
+      function vessel(d,c,w){ return P(d,'rgba(30,12,20,.75)',w+3,'none')+P(d,c,w,'none')+
+        P(d,'rgba(255,225,210,.35)',Math.max(2,w*.22),'none'); }
+      s+=vessel('M202 30 L202 108',vIn,16)+
+        vessel('M238 104 C238 66 214 58 196 44 M238 78 C258 60 282 58 298 46',vIn,11)+
+        vessel('M306 108 C306 78 322 64 340 52',vOut,10)+
+        vessel('M286 104 C286 52 306 34 330 36 C356 38 362 62 360 104',vOut,15)+
+        /* myocardium */
         P('M176 118 C176 94 212 86 260 93 C308 86 344 94 344 120 C344 192 324 246 274 282 '+
-          'C262 290 250 288 236 278 C198 246 176 188 176 118 Z',C.rose,3,'none')+
-        ln(260,93,260,284,C.line,3)+P('M178 170 C220 160 300 160 342 170',C.line,3,'none');
-      /* valve flaps */
-      s+=P('M198 166 L218 184 L238 166',C.cream,3.5,'none')+
-         P('M284 166 L302 184 L322 166',C.cream,3.5,'none')+
-         P('M228 88 L238 100 L248 88',C.cream,3,'none')+
-         P('M276 88 L286 100 L296 88',C.cream,3,'none');
+          'C262 290 250 288 236 278 C198 246 176 188 176 118 Z',
+          L?'rgba(70,16,22,.85)':'rgba(24,11,36,.7)',1.6,wall)+
+        P('M186 108 C200 96 230 92 254 96','rgba(255,215,195,.4)',5,'none')+
+        /* chambers */
+        P('M186 116 C186 102 204 97 226 100 C244 102 252 110 252 128 L252 158 C232 152 206 152 188 160 '+
+          'C186 146 186 130 186 116 Z','rgba(20,8,18,.55)',1,deoxy)+
+        P('M268 100 C296 96 330 100 334 120 C336 134 335 148 332 160 C312 152 288 152 268 158 Z',
+          'rgba(20,8,18,.55)',1,oxy)+
+        P('M188 178 C208 171 234 171 252 177 L252 262 C244 270 234 268 222 258 C202 242 190 212 188 178 Z',
+          'rgba(20,8,18,.55)',1,deoxy2)+
+        (L?P('M268 177 C284 172 302 172 314 177 C316 214 308 248 288 268 C280 274 272 272 268 264 Z',
+             'rgba(20,8,18,.55)',1,oxy2)
+          :P('M268 177 C288 171 314 171 332 178 C330 214 318 244 298 260 C286 269 274 270 268 262 Z',
+             'rgba(20,8,18,.55)',1,oxy2))+
+        /* papillary muscles and chordae, labelled only with the walls */
+        (L?P('M206 252 C210 236 212 224 210 212 M238 254 C236 238 234 226 236 214',
+             'rgba(236,217,189,.65)',1.6,'none')+
+           P('M282 258 C284 240 285 226 284 212 M304 252 C303 236 302 224 303 212',
+             'rgba(236,217,189,.65)',1.6,'none'):'');
+      /* valve leaflets: tricuspid, mitral, pulmonary, aortic */
+      s+=P('M196 164 C206 176 214 182 218 186 C224 180 232 172 242 164 C230 160 208 160 196 164 Z',
+           'rgba(90,60,40,.6)',.9,leaf)+
+         P('M280 164 C288 176 296 182 300 186 C306 178 314 170 322 164 C310 160 292 160 280 164 Z',
+           'rgba(90,60,40,.6)',.9,leaf)+
+         P('M226 88 C232 96 236 99 238 101 C242 97 246 93 250 88 C242 85 234 85 226 88 Z',
+           'rgba(90,60,40,.6)',.8,leaf)+
+         P('M274 88 C280 96 284 99 286 101 C290 97 294 93 298 88 C290 85 282 85 274 88 Z',
+           'rgba(90,60,40,.6)',.8,leaf);
       if(L){
         s+=arrow(202,48,202,84,C.peri,3.5)+arrow(230,84,212,58,C.peri,3.5)+
           arrow(326,62,310,88,C.rose,3.5)+arrow(286,92,286,58,C.rose,3.5)+
@@ -311,7 +761,7 @@
           T(218,126,'Right',{size:13.5,weight:900})+T(218,143,'atrium',{size:13.5,weight:900})+
           T(303,126,'Left',{size:13.5,weight:900})+T(303,143,'atrium',{size:13.5,weight:900})+
           T(214,224,'Right',{size:13.5,weight:900})+T(214,241,'ventricle',{size:13.5,weight:900})+
-          T(300,224,'Left',{size:13.5,weight:900})+T(300,241,'ventricle',{size:13.5,weight:900})+
+          T(292,224,'Left',{size:13.5,weight:900})+T(292,241,'ventricle',{size:13.5,weight:900})+
           ln(192,44,150,44,C.line,2)+T(146,40,'Vena cava',{size:13.5,anchor:'end',fill:C.peri,weight:850})+
           T(146,58,'from body',{size:13,anchor:'end',fill:C.muted,weight:650})+
           ln(210,66,150,86,C.line,2)+T(146,84,'Pulmonary arteries',{size:13.5,anchor:'end',fill:C.peri,weight:850})+
@@ -342,12 +792,13 @@
     svg:function(L){
       var s=open();
       /* airway */
-      s+=P('M58 30 C96 66 128 92 168 116',C.peach,26,'none')+
+      s+=P('M58 30 C96 66 128 92 168 116','rgba(110,66,56,.9)',29,'none')+
+        P('M58 30 C96 66 128 92 168 116','#d9a88e',25,'none')+
         P('M58 30 C96 66 128 92 168 116','#8a5a44',3,'none')+
         P('M150 104 C176 96 196 96 214 104 M160 118 C150 140 148 158 152 178 M172 122 C192 132 204 148 210 168',
-          C.peach,13,'none');
+          '#d9a88e',13,'none');
       /* capillary net behind the sacs */
-      var cap=L?C.roseDeep:C.line, cap2=L?C.vein:C.line;
+      var cap=L?'#a8323a':C.line, cap2=L?'#4d5f8f':C.line;
       s+=P('M96 318 C140 268 118 214 168 196 C220 178 214 128 268 118 C322 108 330 168 380 178 '+
           'C426 187 420 252 466 292',cap2,7,'none')+
         P('M110 330 C170 300 160 250 220 238 C282 226 286 176 344 182 C398 188 398 260 452 306',cap,7,'none');
@@ -355,15 +806,16 @@
       var sacs=[[228,112,44],[292,96,38],[178,176,42],[252,176,50],[326,164,42],
                 [206,244,40],[282,240,46],[350,232,36]], i;
       for(i=0;i<sacs.length;i++)
-        s+=circ(sacs[i][0],sacs[i][1],sacs[i][2],'#4a2b52',C.rose,3)+
+        s+=circ(sacs[i][0],sacs[i][1],sacs[i][2],'url(#hcLung)','rgba(110,38,44,.8)',1.6)+
+           circ(sacs[i][0],sacs[i][1],sacs[i][2]*0.78,'rgba(255,214,196,.35)','rgba(150,80,76,.45)',1)+
            circ(sacs[i][0]-sacs[i][2]*0.32,sacs[i][1]-sacs[i][2]*0.36,sacs[i][2]*0.2,
-             'rgba(255,158,181,.35)','none',0);
+             'rgba(255,235,222,.5)','none',0);
       /* capillary loops wrapping the front of the sacs */
       s+=P('M150 300 C190 262 176 220 224 212 C272 204 272 156 322 150 C372 144 384 200 440 214',cap,6,'none')+
         P('M170 316 C220 292 226 252 282 248 C338 244 350 196 408 196',cap2,6,'none');
       /* red cells in the capillary */
-      [[150,282],[212,242],[300,206],[384,222],[430,278]].forEach(function(p){
-        s+=ell(p[0],p[1],13,9,L?C.blood:C.card3,C.bg,2)+ell(p[0],p[1],6,4,L?'#b93a58':C.card2); });
+      [[150,282],[212,242],[300,206],[384,222],[430,278]].forEach(function(p,i){
+        s+=rbcI(p[0],p[1],13,!L,i*28-40); });
       if(L){
         s+=dots([[240,160],[272,146],[232,196],[300,228],[268,258]],6,C.mint)+
           dots([[196,226],[330,196],[360,252]],6,C.peri)+
@@ -393,14 +845,11 @@
       var s=open();
       var items=[
         [liverI(C.roseDeep),'Liver','bile, proteins,','glycogen, detox',C.rose],
-        [P('M-40 10 C-42 -6 -24 -14 -6 -10 C14 -6 30 -16 40 -8 C46 -2 38 6 22 8 C2 11 -10 22 -24 20 C-36 18 -39 18 -40 10 Z','none',0,C.peach)+
-         dots([[-20,2],[2,-2],[22,0]],4,C.roseDeep),'Pancreas','enzymes; insulin','and glucagon',C.peach],
+        [pancreasI(false),'Pancreas','enzymes; insulin','and glucagon',C.peach],
         [brainI(C.rose,C.bg),'Brain','needs constant','oxygen + glucose',C.rose],
         [boneI(C.cream),'Bone marrow','makes red, white','cells + platelets',C.peri],
-        [P('M-6 -26 C-26 -30 -34 -8 -28 12 C-23 28 -8 32 -4 18 C-1 8 -2 -12 -6 -26 Z','none',0,C.mint)+
-         P('M6 -26 C26 -30 34 -8 28 12 C23 28 8 32 4 18 C1 8 2 -12 6 -26 Z','none',0,C.mint)+
-         rect(-4,-36,8,72,4,C.peach,'none',0),'Thyroid','sets metabolic','speed',C.mint],
-        [kidneyI(C.roseDeep,C.card2)+P('M-22 -40 C-8 -52 16 -52 24 -40 C12 -34 -10 -34 -22 -40 Z','none',0,C.peach),
+        [thyroidI(false),'Thyroid','sets metabolic','speed',C.mint],
+        [kidneyI(C.roseDeep,'#5e2b47')+P('M-24 -38 C-16 -52 -2 -58 6 -54 C16 -49 20 -42 16 -36 C4 -41 -12 -41 -24 -38 Z','rgba(130,90,40,.85)',1.2,'#d9a84e')+P('M-14 -44 C-6 -50 4 -50 10 -45','rgba(255,240,205,.6)',3,'none'),
          'Adrenal glands','stress, salt,','water, pressure',C.peach]];
       var i,x,y;
       for(i=0;i<6;i++){ x=16+(i%3)*166; y=18+Math.floor(i/3)*168;
@@ -427,14 +876,16 @@
         P('M104 84 C88 104 88 128 102 144 M96 168 C108 186 128 192 144 184 M120 74 C134 90 134 112 122 126',
           C.rose,5,'none');
       /* nephron */
-      var tub=L?C.peach:C.card3;
+      var tub=L?'#d19174':C.card3;
       s+=circ(312,78,30,C.card2,L?C.rose:C.line,3)+
         P('M292 66 C304 52 326 56 330 72 C334 88 318 100 304 94 C290 88 290 76 300 68 C312 59 328 70 322 84',
-          L?C.blood:C.line,5,'none')+
+          L?'#a8323a':C.line,5,'none')+
         P('M340 88 C382 78 404 100 388 122 C374 142 348 134 340 158 C332 184 336 224 356 224 '+
           'C376 224 374 178 384 152 C392 132 414 128 438 134',tub,9,'none')+
-        P('M442 74 L442 238',L?C.mint:C.card3,10,'none')+
-        P('M282 62 C256 50 240 54 226 44 M284 96 C258 108 242 104 228 114',L?C.blood:C.line,7,'none');
+        P('M442 74 L442 238',L?'#c47a62':C.card3,11,'none')+
+        P('M340 84 C380 74 400 96 386 118','rgba(255,230,212,.55)',3,'none')+
+        P('M439 78 L439 234','rgba(255,230,212,.5)',3,'none')+
+        P('M282 62 C256 50 240 54 226 44 M284 96 C258 108 242 104 228 114',L?'#a8323a':C.line,7,'none');
       if(L){
         s+=arrow(240,46,276,58,C.rose,3.5)+arrow(442,196,442,234,C.mint,4)+
           pill(122,268,'Kidney',C.rose,C.dark,13)+
@@ -497,12 +948,36 @@
     caption:'Adult study ranges; some labs run potassium to 5.2 and albumin shifts total calcium. Sodium: think water and the brain. Potassium: think heart rhythm.',
     svg:function(L){
       var s=open();
-      s+=circ(140,180,104,'#2a1a44',C.line,2)+
-        circ(140,180,78,'#3d2150',C.rose,3.5)+
-        circ(140,180,30,'#5e2b47',C.rose,2)+circ(128,168,8,C.rose,'none',0,0.7);
+      /* A cell in section: phospholipid bilayer with channel proteins,
+         granular cytoplasm, nucleus with nucleolus, mitochondria with
+         cristae, endoplasmic reticulum. Ions are shaded spheres. */
+      s+=circ(140,180,106,'rgba(90,130,180,.13)','rgba(150,190,225,.35)',1.5)+
+        circ(140,180,80,'url(#hcCell)','rgba(230,180,160,.85)',2.2)+
+        circ(140,180,74,'none','rgba(230,180,160,.55)',2.2);
+      for(var mi=0;mi<56;mi++){ var ma=mi/56*Math.PI*2;
+        s+=circ((140+Math.cos(ma)*80).toFixed(1),(180+Math.sin(ma)*80).toFixed(1),2.6,'#e8b8a0')+
+           circ((140+Math.cos(ma)*74).toFixed(1),(180+Math.sin(ma)*74).toFixed(1),2.6,'#d99a80'); }
+      [0.5,2.4,4.2,5.6].forEach(function(a){   /* membrane channels */
+        var cx=140+Math.cos(a)*77, cy=180+Math.sin(a)*77;
+        s+='<g transform="translate('+cx.toFixed(1)+' '+cy.toFixed(1)+') rotate('+(a*57.3+90).toFixed(0)+')">'+
+          rect(-8,-9,6,18,3,'#7fa8c9','rgba(20,30,50,.7)',1)+rect(2,-9,6,18,3,'#7fa8c9','rgba(20,30,50,.7)',1)+'</g>'; });
+      s+=circ(140,180,31,'#4a2c58','rgba(230,180,200,.7)',2)+
+        circ(140,180,27,'none','rgba(230,180,200,.4)',1.4)+
+        circ(131,172,10,'#6e3a5e')+circ(128,169,3.5,'rgba(255,220,230,.6)')+
+        P('M118 196 C128 188 140 200 152 192 M116 172 C126 180 140 166 156 176',
+          'rgba(210,160,200,.5)',2.4,'none');
+      [[96,132,-30],[188,224,24],[104,232,40]].forEach(function(q){
+        s+='<g transform="translate('+q[0]+' '+q[1]+') rotate('+q[2]+')">'+
+          ell(0,0,19,9,'#b06a52','rgba(90,40,34,.85)',1.4)+
+          P('M-14 0 C-9 -6 -6 6 -1 0 C4 -6 7 6 12 0 C15 -3 16 0 17 0','rgba(90,40,34,.9)',2,'none')+'</g>'; });
+      s+=P('M176 128 C188 122 198 130 196 142 C194 152 184 154 178 148 M84 190 C76 198 78 210 88 212',
+          'rgba(220,170,180,.6)',3,'none');
       var outside=[[52,104],[96,66],[176,60],[228,104],[240,196],[206,268],[120,292],[48,252],[36,176]],
           inside=[[96,132],[182,126],[196,206],[160,240],[92,228],[78,180],[186,168]];
-      s+=dots(outside,8,L?C.peri:C.card3)+dots(inside,8,L?C.mint:C.card3);
+      function ions(list,c1){ list.forEach(function(q){
+        s+=circ(q[0],q[1],8.5,L?c1:'url(#hcNeutral)','rgba(15,8,24,.6)',1)+
+           circ(q[0]-3,q[1]-3,2.8,'rgba(255,255,255,.8)'); }); }
+      ions(outside,'#6e8fe0'); ions(inside,'#4fbf96');
       if(L) s+=pill(140,34,'Na⁺ mostly outside',C.peri,C.dark,13)+
         pill(140,330,'K⁺ mostly inside',C.mint,C.dark,13);
       var rows=[
@@ -528,15 +1003,29 @@
     caption:'Adult study ranges; reference ranges vary by lab, age, sex and pregnancy, and a rise from the person\u2019s own baseline often matters more than one value.',
     svg:function(L){
       var s=open();
-      function cellsI(color,n){ var t='',p=[[-22,-10],[4,-18],[26,-6],[-8,10],[20,16],[-30,16]],j;
-        for(j=0;j<n;j++) t+=ell(p[j][0],p[j][1],14,10,color,C.bg,2)+ell(p[j][0],p[j][1],6,4,'rgba(24,11,36,.35)');
+      function cellsI(color,n){ var t='',p=[[-22,-10],[4,-18],[26,-6],[-8,12],[20,17],[-30,16]],j;
+        for(j=0;j<n;j++) t+=rbcI(p[j][0],p[j][1],15,neut(color),j*33-50);
+        return t; }
+      /* Neutrophil: multilobed nucleus in granular cytoplasm. */
+      function wbcI(n){ var t=circ(0,0,28,n?'url(#hcNeutral)':'#e6d3c4','rgba(120,90,80,.8)',1.6),i;
+        for(i=0;i<34;i++) t+=circ(((i*37)%46)-23,((i*23)%44)-22,1.7,n?'rgba(24,11,36,.3)':'rgba(176,120,110,.65)');
+        t+=P('M-16 -8 C-18 -18 -6 -22 -2 -14 C2 -7 -4 -2 -10 -3 C-14 -3 -15 -5 -16 -8 Z',
+             'none',0,n?'rgba(24,11,36,.4)':'#5a3a72')+
+           P('M2 -12 C8 -20 20 -16 18 -7 C16 1 6 2 2 -3 Z','none',0,n?'rgba(24,11,36,.4)':'#5a3a72')+
+           P('M-4 6 C2 0 14 3 12 12 C10 20 -2 20 -6 13 Z','none',0,n?'rgba(24,11,36,.4)':'#65437e')+
+           P('M-2 -8 C0 -6 1 -6 3 -8 M4 -1 C4 2 4 4 5 6',n?'rgba(24,11,36,.4)':'#5a3a72',2.4,'none')+
+           gloss('M-20 -16 C-14 -23 -4 -26 4 -25',4,.6);
+        return t; }
+      function plateletsI(n){ var t='';
+        [[-26,-14],[0,-20],[26,-12],[-14,6],[14,4],[0,20],[30,18],[-32,18]].forEach(function(q,i){
+          t+='<g transform="translate('+q[0]+' '+q[1]+') rotate('+(i*41)+')">'+
+            ell(0,0,9,6.5,n?'url(#hcNeutral)':'#c98a7e','rgba(110,60,58,.8)',1)+
+            circ(-2,0,2.2,n?'rgba(24,11,36,.3)':'#8e4a52')+circ(3,1.5,1.7,n?'rgba(24,11,36,.3)':'#8e4a52')+'</g>'; });
         return t; }
       var items=[
         [cellsI(L?C.blood:C.card3,5),'Hemoglobin','M 13–18 · F 12–16','g/dL · carries O₂',C.rose],
-        [circ(0,0,26,L?C.cream:C.card3)+dots([[-9,-6],[8,-10],[2,9],[-12,10]],7,L?C.peri:C.card2),
-         'White cells','4,500–11,000','not infection alone',C.peri],
-        [dots([[-26,-14],[0,-20],[26,-12],[-14,6],[14,4],[0,20],[30,18]],7,L?C.peach:C.card3),
-         'Platelets','150,000–400,000','help form clots',C.peach],
+        [wbcI(!L),'White cells','4,500–11,000','not infection alone',C.peri],
+        [plateletsI(!L),'Platelets','150,000–400,000','help form clots',C.peach],
         [tubeI(L?C.mint:C.card3,L?C.peach:C.card3),'Fasting glucose','under 100 mg/dL','100–125 prediabetes',C.mint],
         [cellsI(L?C.roseDeep:C.card3,3)+dots([[-6,-26],[30,8],[-34,24]],5,L?C.peach:C.card3),
          'Hemoglobin A1C','under 5.7%','2–3 month average',C.rose],
@@ -567,7 +1056,7 @@
           P('M10 150 C50 136 86 164 128 150 C170 136 206 164 246 150 L246 280 L10 280 Z',
             'none',0,'rgba(169,184,255,.34)')+'</g>';
       }
-      s+=G(128,150,1.35,personI(L?C.peri:C.card3))+
+      s+=G(128,150,1.35,personI(L?'#4a6a8a':C.card3))+
         rect(72,272,112,17,8,C.card3,C.line,2)+circ(128,280,5,C.rose);
       if(L) s+=pill(128,322,'~60% water',C.peri,C.dark,13.5);
       var rows=[
@@ -601,20 +1090,53 @@
       }
       for(i=0;i<5;i++){ x=66+i*97; y=104;
         s+=circ(x,y,42,C.card,L?cols[i]:C.line,3.5);
-        if(i===0) s+=G(x,y,0.72,circ(0,0,20,L?C.roseDeep:C.card3)+
-          P('M-26 -14 L-14 -8 M0 -30 L0 -18 M26 -14 L14 -8 M28 12 L16 8 M-28 12 L-16 8 M0 30 L0 18',
-            L?C.rose:C.line,5,'none')+dots([[-7,-4],[8,2],[0,11]],4,C.bg));
-        else if(i===4) s+=G(x,y,0.4,personI(L?C.rose:C.card3));
-        else s+=dots([[x,y]],8,L?cols[i]:C.card3);
+        if(i===0){ /* rod bacterium: capsule, pili, flagella, nucleoid */
+          var germ='<g transform="rotate(-24)">';
+          for(var pi=0;pi<22;pi++){ var pa=pi/22*Math.PI*2;
+            germ+=ln((Math.cos(pa)*30).toFixed(1),(Math.sin(pa)*13).toFixed(1),
+                     (Math.cos(pa)*38).toFixed(1),(Math.sin(pa)*19).toFixed(1),
+                     L?'rgba(190,220,180,.8)':C.line,1.6); }
+          germ+=P('M30 4 C42 -2 48 8 58 2 M28 10 C40 12 44 22 54 20',L?'rgba(190,220,180,.9)':C.line,2.2,'none')+
+            P('M-30 -13 L22 -13 C31 -13 35 -7 35 0 C35 7 31 13 22 13 L-30 13 C-38 13 -42 7 -42 0 C-42 -7 -38 -13 -30 -13 Z',
+              L?'rgba(40,70,44,.9)':'rgba(24,11,36,.7)',1.6,L?'#6f9a68':'url(#hcNeutral)')+
+            P('M-22 0 C-14 -7 -4 6 4 -1 C10 -6 18 4 26 -2',L?'rgba(240,235,200,.9)':'rgba(220,200,225,.5)',2.6,'none')+
+            P('M-34 -7 C-16 -12 12 -12 28 -7','rgba(255,255,255,.5)',4,'none')+'</g>';
+          s+=G(x,y,0.78,germ); }
+        else if(i===4) s+=G(x,y,0.4,personI(L?'#7a4a5e':C.card3));
+        else if(!L) s+=dots([[x,y]],8,C.card3);
+        else if(i===1) s+= /* droplets leaving an airway */
+          G(x,y,1,P('M-30 -6 C-18 -14 -8 -12 -2 -6 C-8 2 -18 4 -30 2 Z','rgba(110,66,56,.9)',1.2,'#d9a88e')+
+            dots([[10,-18],[24,-10],[14,2],[28,8],[6,16],[22,22]],4.5,'#8fc3dd')+
+            P('M2 -8 L18 -14 M2 0 L20 2 M0 8 L14 18','rgba(160,205,230,.7)',2,'none'));
+        else if(i===2) s+= /* hands carry it */
+          G(x,y,1,P('M-8 30 L-10 2 C-18 -2 -22 -12 -18 -18 C-14 -22 -9 -18 -8 -12 L-7 -26 C-6 -32 0 -32 1 -26 '+
+            'L2 -14 L4 -28 C5 -34 11 -33 11 -27 L11 -14 L14 -25 C16 -30 21 -28 20 -22 L17 -8 '+
+            'C22 -12 27 -8 24 -1 C20 8 16 16 14 30 Z','rgba(90,50,35,.65)',1.2,'url(#hcSkin)')+
+            P('M-6 6 C0 2 8 2 14 6 M-4 18 C2 14 9 14 13 17','rgba(110,64,42,.55)',1.8,'none'));
+        else s+= /* IV catheter: a way in */
+          G(x,y,1,P('M-34 22 C-16 10 6 8 34 14 L34 34 C8 30 -14 32 -34 40 Z','rgba(90,50,35,.6)',1,'url(#hcSkin)')+
+            P('M-30 34 C-8 24 12 22 32 26','rgba(70,90,140,.75)',5,'none')+
+            '<g transform="rotate(-18 6 18)">'+rect(-4,8,34,11,5,'rgba(210,230,240,.75)','rgba(120,140,160,.9)',1.2)+
+            rect(24,6,12,15,3,'#3f7a68','rgba(20,50,44,.8)',1)+ln(-4,13.5,-22,13.5,'#c9ccd4',2.4)+'</g>'+
+            P('M36 8 C44 -6 40 -20 30 -30','rgba(200,220,235,.85)',4,'none'));
         if(L) s+=T(x,172,names[i][0],{size:13,weight:900})+
           (names[i][1]?T(x,190,names[i][1],{size:13,weight:900}):'');
       }
       if(L) s+=P('M198 88 L226 120 M226 88 L198 120',C.mint,6,'none');
       /* sanitizer bottle and hands panel */
       s+=card(56,232,408,104,L?C.mint:C.line)+
-        rect(96,278,44,52,10,L?C.mint:C.card3,'none',0)+rect(110,262,16,18,4,C.cream,'none',0)+
-        P('M118 262 L118 252 L146 252',C.cream,7,'none')+
-        G(118,304,0.55,dropI(C.bg));
+        /* pump sanitizer bottle: translucent body, gel, label, nozzle */
+        P('M96 282 C96 274 102 270 110 269 L126 269 C134 270 140 274 140 282 L140 322 '+
+          'C140 329 135 332 128 332 L108 332 C101 332 96 329 96 322 Z',
+          'rgba(205,224,238,.9)',1.6,'url(#hcGlass)')+
+        P('M98 292 C110 288 126 296 138 291 L138 322 C138 328 134 330 128 330 L108 330 '+
+          'C102 330 98 328 98 322 Z','none',0,L?'rgba(110,200,180,.55)':'rgba(140,120,160,.4)')+
+        rect(103,296,30,26,3,'rgba(246,244,240,.95)','rgba(90,90,100,.5)',.8)+
+        P('M118 301 L118 313 M112 307 L124 307',L?'#2e7a68':'#6d5a76',4,'none')+
+        rect(110,258,16,12,2,'url(#hcPlastic)','#8a8496',1)+
+        P('M118 258 L118 248 L144 248 C148 248 149 251 148 254 L140 254 L140 250',
+          '#e8e4ee',6,'none')+
+        P('M101 278 L101 324','rgba(255,255,255,.75)',3.4,'none');
       if(L) s+=T(168,272,'Break any link — hand hygiene first',{size:16.5,anchor:'start',weight:900})+
         T(168,298,'Sanitizer most moments; soap and water if visibly',{size:13,anchor:'start',fill:C.muted,weight:700})+
         T(168,318,'dirty, or C. difficile / norovirus. Gloves ≠ hygiene.',{size:13,anchor:'start',fill:C.muted,weight:700});
@@ -661,13 +1183,20 @@
       var s=open();
       s+=circ(116,150,88,C.card,'none',0)+circ(116,150,88,'none',C.line,1.5)+
         G(116,150,1.55,heartI(L?C.roseDeep:C.card3))+
-        P('M196 132 C250 118 282 140 330 128',L?C.blood:C.card3,17,'none')+
-        P('M196 178 C250 196 288 176 330 190',L?C.vein:C.card3,13,'none');
+        P('M196 132 C250 118 282 140 330 128','rgba(60,20,26,.9)',21,'none')+
+        P('M196 132 C250 118 282 140 330 128',L?'#b8433c':C.card3,17,'none')+
+        P('M196 128 C250 114 282 136 330 124','rgba(255,220,205,.45)',4,'none')+
+        P('M196 178 C250 196 288 176 330 190','rgba(24,30,60,.9)',16,'none')+
+        P('M196 178 C250 196 288 176 330 190',L?'#4d5f8f':C.card3,12,'none');
       /* tissue cells */
       var cells=[[382,96],[438,82],[466,138],[372,164],[428,168],[386,226],[452,222]], i;
       for(i=0;i<cells.length;i++)
-        s+=circ(cells[i][0],cells[i][1],27,'#3d2150',L?C.rose:C.line,2.5)+
-           circ(cells[i][0],cells[i][1],10,L?'#5e2b47':C.card2,'none',0);
+        s+=circ(cells[i][0],cells[i][1],27,L?'url(#hcCell)':'#3d2150',L?'rgba(230,180,160,.8)':C.line,2)+
+           circ(cells[i][0],cells[i][1],10.5,L?'#4a2c58':C.card2,L?'rgba(230,180,200,.6)':'none',1.4)+
+           circ(cells[i][0]-3,cells[i][1]-3,3.4,L?'#6e3a5e':C.card3)+
+           P('M'+(cells[i][0]-18)+' '+(cells[i][1]-14)+' C'+(cells[i][0]-10)+' '+(cells[i][1]-22)+' '+
+             (cells[i][0]+2)+' '+(cells[i][1]-24)+' '+(cells[i][0]+10)+' '+(cells[i][1]-20),
+             'rgba(255,225,210,.4)',3.4,'none');
       if(L){
         s+=arrow(232,126,292,128,C.rose,4)+arrow(292,184,236,188,C.peri,3.5)+
           dots([[356,120],[404,128],[360,196],[414,200]],6,C.mint)+
@@ -757,7 +1286,7 @@
       var s=open();
       s+=circ(260,150,122,C.card,'none',0)+circ(260,150,122,'none',C.line,1.5)+
         ln(260,36,260,268,C.line,2,'6 7')+
-        G(260,152,1.5,personI(L?C.peri:C.card3));
+        G(260,154,1.28,personI(L?'#4a6a8a':C.card3));
       if(L){
         s+=arrow(260,58,260,30,C.mint,3.5)+pill(260,18,'Superior · above',C.mint,C.dark,13)+
           arrow(306,150,272,150,C.rose,3.5)+
@@ -794,9 +1323,19 @@
       var items=[
         [brainI(C.rose,C.bg),'New confusion','hard to wake'],
         [heartI(C.roseDeep),'Chest pressure','+ breathless, sweaty'],
-        [circ(0,0,30,C.skin)+P('M-30 -8 C-28 -34 28 -34 30 -8 C16 -20 -16 -20 -30 -8 Z','none',0,'#241332')+
-         circ(-11,-2,3.4,C.dark)+circ(11,-2,3.4,C.dark)+
-         P('M-14 16 C-6 10 2 10 6 14 C10 18 10 24 6 27',C.dark,3.5,'none'),
+        [/* face with one-sided droop: brow, eyelid and mouth corner */
+         P('M-24 -6 C-25 -28 -13 -40 0 -40 C13 -40 25 -28 24 -6 C23 16 14 34 0 34 '+
+           'C-14 34 -23 16 -24 -6 Z','rgba(90,50,35,.6)',1.1,'url(#hcSkin)')+
+         ell(-25,0,4.5,8,'url(#hcSkin)')+ell(25,0,4.5,8,'url(#hcSkin)')+
+         P('M-24 -10 C-26 -32 -13 -44 0 -44 C14 -44 26 -32 24 -10 C20 -22 10 -27 0 -27 '+
+           'C-11 -27 -20 -22 -24 -10 Z','none',0,'#1d1410')+
+         P('M-17 -13 C-12 -16 -6 -16 -3 -14 M4 -10 C9 -12 14 -11 17 -8','#241610',2.6,'none')+
+         ell(-10,-6,5,3.2,'#fff6ee')+ell(11,-4,5,2.2,'#fff6ee')+
+         circ(-10,-6,2.7,'#2a180e')+circ(11,-4,2.4,'#2a180e')+
+         P('M-15 -8 C-11 -10 -6 -10 -5 -8 M6 -5 C10 -7 15 -6 16 -4','rgba(60,36,26,.8)',1.8,'none')+
+         P('M0 -6 C2 2 3 7 0 10 C-2 12 -5 11 -6 9','rgba(110,64,42,.75)',2,'none')+
+         P('M-13 20 C-6 16 2 16 7 19 C12 22 13 27 9 30','#7c4638',3.2,'none')+
+         P('M-18 8 C-14 14 -13 18 -13 20 M16 12 C15 18 13 23 10 28','rgba(110,64,42,.5)',1.8,'none'),
          'Stroke signs','face · arm · speech'],
         [lungsI(C.peri),'Labored breathing','blue or gray lips'],
         [dropI(C.peri),'Poor perfusion','cold, weak pulse'],

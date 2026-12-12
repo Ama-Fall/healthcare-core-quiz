@@ -1,5 +1,7 @@
 'use strict';
-/* Healthcare Core Facts service worker.
+/* Healthcare Core Facts Study Guide service worker. v6: realistic clinical room hero, lighting effects;
+   v5 was realistic
+   clinical pictures, monitor icon and the Study Guide title.
    Strategy: network-first for pages, scripts, styles, and data.js, so a
    deploy that adds new questions shows up on the next online visit, with
    the cache as the offline fallback. Icons are cache-first because they
@@ -8,7 +10,7 @@
    on activate. Adding questions to data.js does NOT need a version bump,
    because data.js is network-first. All paths are relative so this works
    under any project subpath. */
-const VERSION = 'healthcare-core-quiz-v4';
+const VERSION = 'healthcare-core-quiz-v6';
 const PRECACHE = [
   '.',
   'index.html',
